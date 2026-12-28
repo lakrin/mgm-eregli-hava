@@ -1,0 +1,20 @@
+{
+  "tarih": "2026-12-28",
+  "saat": "23:45",
+  "slot": "gun_sonu",
+  "mgm_sicaklik_c": 5.8,
+  "mgm_hava_durumu": "Hafif Yağmurlu",
+  "mgm_nem": 91.0,
+  "mgm_ruzgar_kmh": 5.4,
+  "om_sicaklik_c": 6.1,
+  "met_sicaklik_c": 5.2,
+  "dun_mgm_yagis_mm": null,
+  "yagis_saatleri": "Bugün 01:00–03:00 ve 09:00–10:00 arası yağış bekleniyor.",
+  "don_riski": "Evet",
+  "don_siddeti": "Orta Şiddette Don",
+  "uyarilar": [
+    "YAĞIŞ"
+  ],
+  "kalibre_yarin_max_c": 5.4,
+  "kalibre_agirlik": "50/50 Eşit Ağırlık"
+}
