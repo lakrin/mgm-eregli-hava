@@ -1253,15 +1253,17 @@ if __name__ == "__main__":
   trend_html = trend_ve_rekor_hesapla(referans_df, kayit)
   tarihte_bugun_html = tarihte_bugun_getir(referans_df, simdi)
   kiyafet_html = kiyafet_tavsiyesi_uret(kayit)
-soguklama_deger = kayit.get("Soguklama_Saat")
-if soguklama_deger is None or pd.isna(soguklama_deger):
-  soguklama_deger = soguklama_saati_tahmini(
-      kayit.get("MGM_EnDusuk_C") if kayit.get("MGM_EnDusuk_C") is not None else kayit.get("OM_EnDusuk_C"),
-      kayit.get("MGM_EnYuksek_C") if kayit.get("MGM_EnYuksek_C") is not None else kayit.get("OM_EnYuksek_C"),
-  )
-else:
-  soguklama_deger = int(float(soguklama_deger))
-  tarim_html = tarim_notu_uret(kayit, ciy, gdd, kumulatif_gdd, delta_t, soguklama, kum_soguklama)
+
+  soguklama_deger = kayit.get("Soguklama_Saat")
+  if soguklama_deger is None or pd.isna(soguklama_deger):
+    soguklama_deger = soguklama_saati_tahmini(
+        kayit.get("MGM_EnDusuk_C") if kayit.get("MGM_EnDusuk_C") is not None else kayit.get("OM_EnDusuk_C"),
+        kayit.get("MGM_EnYuksek_C") if kayit.get("MGM_EnYuksek_C") is not None else kayit.get("OM_EnYuksek_C"),
+    )
+  else:
+    soguklama_deger = int(float(soguklama_deger))
+
+  tarim_html = tarim_notu_uret(kayit, ciy, gdd, kumulatif_gdd, delta_t, soguklama_deger, kum_soguklama)
   hissedilen = hissedilen_sicaklik(
       sic_anlik,
       kayit.get("MGM_Ruzgar_kmh") if kayit.get("MGM_Ruzgar_kmh") is not None else kayit.get("OM_Ruzgar_kmh"),
