@@ -92,6 +92,32 @@ def mgm_saat_tr(veri_zamani):
     return str(veri_zamani)
 
 
+def yagis_saatlerini_grupla(saat_listesi, yagis_listesi, olasilik_listesi=None, bugun_tarih=""):
+  yagisli_saatler = []
+  for i, zaman in enumerate(saat_listesi):
+    if not str(zaman).startswith(bugun_tarih):
+      continue
+    mm = yagis_listesi[i] if i < len(yagis_listesi) and yagis_listesi[i] is not None else 0
+    ol = olasilik_listesi[i] if olasilik_listesi and i < len(olasilik_listesi) and olasilik_listesi[i] is not None else 0
+    if mm >= 0.1 or ol >= 50:
+      saat_int = int(str(zaman)[11:13])
+      yagisli_saatler.append(saat_int)
+
+  if not yagisli_saatler:
+    return "Bugün saatlik yağış beklenmiyor."
+
+  araliklar = []
+  bas = bit = yagisli_saatler[0]
+  for s in yagisli_saatler[1:]:
+    if s == bit + 1:
+      bit = s
+    else:
+      araliklar.append(f"{bas:02d}:00–{bit + 1:02d}:00")
+      bas = bit = s
+  araliklar.append(f"{bas:02d}:00–{bit + 1:02d}:00")
+  return f"Bugün {' ve '.join(araliklar)} arası yağış bekleniyor."
+
+
 def hissedilen_sicaklik(sicaklik, ruzgar_kmh):
   if sicaklik is None or ruzgar_kmh is None:
     return None
@@ -198,6 +224,7 @@ def gunluk_kisa_ozet_uret(kayit, hissedilen, don_bu_gece, don_yarin, don_siddet,
   hava = str(kayit.get("MGM_Hava_Durumu") or "değişken").lower()
   sic = kayit.get("MGM_Anlik_C") if kayit.get("MGM_Anlik_C") is not None else kayit.get("OM_Anlik_C")
   yarin_max = kayit.get("MGM_Yarin_EnYuksek_C") if kayit.get("MGM_Yarin_EnYuksek_C") is not None else kayit.get("OM_Yarin_EnYuksek_C")
+  yagis_saat = kayit.get("OM_Yagis_Saatleri") or ""
 
   if sic is None:
     return "Bugün Ereğli için güncel özet hazırlanıyor."
@@ -219,8 +246,9 @@ def gunluk_kisa_ozet_uret(kayit, hissedilen, don_bu_gece, don_yarin, don_siddet,
   else:
     don_cumle = f"Yarın en yüksek sıcaklığın {yarin_max}°C civarında olması bekleniyor." if yarin_max is not None else ""
 
+  yagis_ek = f" {yagis_saat}" if "beklenmiyor" not in yagis_saat and yagis_saat else ""
   ek = f" {basinc_yorum}" if basinc_yorum else ""
-  return f"{giris} {don_cumle}{ek}".strip()
+  return f"{giris} {don_cumle}{yagis_ek}{ek}".strip()
 
 
 def kiyafet_tavsiyesi_uret(kayit):
@@ -256,6 +284,7 @@ def tarim_notu_uret(kayit, ciy_noktasi, gdd, kumulatif_gdd, delta_t, soguklama, 
 
   mgm_yagis = kayit.get("MGM_Yagis_24s_mm")
   om_yagis = kayit.get("OM_Yagis_Gunluk_mm")
+  yagis_saat = kayit.get("OM_Yagis_Saatleri") or "-"
   yagis = mgm_yagis if mgm_yagis is not None else (om_yagis if om_yagis is not None else 0)
   yagis_detay = (
       f"MGM ölçümü: {mgm_yagis} mm (OM tahmini: {om_yagis} mm)"
@@ -348,6 +377,7 @@ def tarim_notu_uret(kayit, ciy_noktasi, gdd, kumulatif_gdd, delta_t, soguklama, 
     gdd_yorum = "aktif gelişim"
 
   return (
+      f"<b>Saatlik Yağış Tahmini:</b> {yagis_saat}<br>"
       f"<b>İlaçlama:</b> {ilac}<br>"
       f"<b>Gübreleme:</b> {gubre}<br>"
       f"<b>Sulama / Buharlaşma:</b> {sulama}<br>"
@@ -424,10 +454,12 @@ def mgm_veri_cek():
 
 def open_meteo_veri_cek():
   try:
+    bugun_str = datetime.now().strftime("%Y-%m-%d")
     url = (
         "https://api.open-meteo.com/v1/forecast"
         f"?latitude={EREGLI_LAT}&longitude={EREGLI_LON}"
         "&current=temperature_2m,relative_humidity_2m,wind_speed_10m,surface_pressure,precipitation,soil_temperature_0cm,soil_temperature_6cm"
+        "&hourly=precipitation,precipitation_probability"
         "&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,et0_fao_evapotranspiration"
         "&forecast_days=2&timezone=Europe%2FIstanbul"
     )
@@ -435,12 +467,20 @@ def open_meteo_veri_cek():
     r.raise_for_status()
     data = r.json()
     current = data.get("current", {})
+    hourly = data.get("hourly", {})
     daily = data.get("daily", {})
 
     tmin = daily.get("temperature_2m_min", [])
     tmax = daily.get("temperature_2m_max", [])
     prec = daily.get("precipitation_sum", [])
     et0 = daily.get("et0_fao_evapotranspiration", [])
+
+    yagis_saat_metni = yagis_saatlerini_grupla(
+        hourly.get("time", []),
+        hourly.get("precipitation", []),
+        hourly.get("precipitation_probability", []),
+        bugun_str,
+    )
 
     return {
         "OM_Anlik_C": current.get("temperature_2m"),
@@ -456,6 +496,7 @@ def open_meteo_veri_cek():
         "OM_ET0_mm": et0[0] if len(et0) > 0 else None,
         "OM_Toprak_0cm_C": current.get("soil_temperature_0cm"),
         "OM_Toprak_6cm_C": current.get("soil_temperature_6cm"),
+        "OM_Yagis_Saatleri": yagis_saat_metni,
     }
   except Exception as e:
     print(f"Open-Meteo hatası: {e}")
@@ -465,6 +506,7 @@ def open_meteo_veri_cek():
         "OM_Nem": None, "OM_Ruzgar_kmh": None, "OM_Basinc_hPa": None,
         "OM_Yagis_Gunluk_mm": None, "OM_Yarin_Yagis_mm": None,
         "OM_ET0_mm": None, "OM_Toprak_0cm_C": None, "OM_Toprak_6cm_C": None,
+        "OM_Yagis_Saatleri": "",
     }
 
 
