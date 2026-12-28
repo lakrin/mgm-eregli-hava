@@ -4,11 +4,11 @@ Bu depo, her gün otomatik olarak **MGM**, **Open-Meteo** ve **MET Norway** üze
 
 > **Aktif Uyarılar:** DON RİSKİ (Bu Gece - Orta Şiddette Don), DON RİSKİ (Yarın - Orta Şiddette Don)
 
-## Son Güncelleme (2026-12-28 16:37)
-* **MGM Anlık:** 6.1 °C (Az Bulutlu) — Ölçüm Saati: 16:34
-* **Open-Meteo Anlık:** 7.0 °C
-* **MET Norway Anlık:** 5.7 °C
-* **Rüzgar:** 6.12 km/s — KB (Karayel) (316°)
+## Son Güncelleme (2026-12-28 17:30)
+* **MGM Anlık:** 5.9 °C (Az Bulutlu) — Ölçüm Saati: 17:24
+* **Open-Meteo Anlık:** 6.4 °C
+* **MET Norway Anlık:** 5.2 °C
+* **Rüzgar:** 6.12 km/s — KB (Karayel) (308°)
 
 ## Grafikler
 ![Sıcaklık Karşılaştırma Grafiği](sicaklik_karsilastirma.png)
