@@ -13,6 +13,10 @@ HEADERS = {
 
 EXCEL_DOSYASI = "konya_eregli_gunluk_veriler.xlsx"
 
+# Konya Ereğli koordinatları (Open-Meteo için)
+EREGLI_LAT = 37.5133
+EREGLI_LON = 34.0467
+
 HADISE_SOZLUK = {
     "A": "Açık",
     "AB": "Az Bulutlu",
@@ -37,7 +41,7 @@ def temizle(deger):
   return None if deger == -9999 else deger
 
 
-def eregli_veri_cek():
+def mgm_veri_cek():
   merkez_url = (
       "https://servis.mgm.gov.tr/web/merkezler?il=Konya&ilce=Ere%C4%9Fli"
   )
@@ -70,20 +74,54 @@ def eregli_veri_cek():
       en_yuksek = temizle(bugun_tahmin.get("enYuksekGun1"))
 
   return {
-      "Tarih": datetime.now().strftime("%Y-%m-%d"),
-      "Saat": datetime.now().strftime("%H:%M"),
-      "Anlik_Sicaklik_C": temizle(veri.get("sicaklik")),
-      "Gun_En_Dusuk_C": en_dusuk,
-      "Gun_En_Yuksek_C": en_yuksek,
-      "Hava_Durumu": HADISE_SOZLUK.get(hadise_kodu, hadise_kodu),
-      "Nem_Yuzde": temizle(veri.get("nem")),
-      "Ruzgar_Hiz_kmh": temizle(veri.get("ruzgarHiz")),
-      "Ruzgar_Yon": temizle(veri.get("ruzgarYon")),
-      "Basinc_hPa": temizle(veri.get("aktuelBasinc")),
-      "Yagis_24Saat_mm": temizle(veri.get("yagis24Saat")),
-      "Kar_Yukseklik_cm": temizle(veri.get("karYukseklik")),
-      "Gorus_m": temizle(veri.get("gorus")),
-      "Veri_Zamani": veri.get("veriZamani"),
+      "MGM_Anlik_C": temizle(veri.get("sicaklik")),
+      "MGM_EnDusuk_C": en_dusuk,
+      "MGM_EnYuksek_C": en_yuksek,
+      "MGM_Hava_Durumu": HADISE_SOZLUK.get(hadise_kodu, hadise_kodu),
+      "MGM_Nem": temizle(veri.get("nem")),
+      "MGM_Ruzgar_kmh": temizle(veri.get("ruzgarHiz")),
+      "MGM_Basinc_hPa": temizle(veri.get("aktuelBasinc")),
+      "MGM_Yagis_24s_mm": temizle(veri.get("yagis24Saat")),
+      "MGM_Kar_cm": temizle(veri.get("karYukseklik")),
+      "MGM_Veri_Zamani": veri.get("veriZamani"),
+  }
+
+
+def open_meteo_veri_cek():
+  url = (
+      f"https://api.open-meteo.com/v1/forecast"
+      f"?latitude={EREGLI_LAT}&longitude={EREGLI_LON}"
+      f"&current=temperature_2m,relative_humidity_2m,wind_speed_10m,surface_pressure,precipitation"
+      f"&daily=temperature_2m_max,temperature_2m_min,precipitation_sum"
+      f"&timezone=Europe%2FIstanbul"
+  )
+  r = requests.get(url, timeout=15)
+  r.raise_for_status()
+  data = r.json()
+
+  current = data.get("current", {})
+  daily = data.get("daily", {})
+
+  return {
+      "OM_Anlik_C": current.get("temperature_2m"),
+      "OM_EnDusuk_C": (
+          daily.get("temperature_2m_min", [None])[0]
+          if daily.get("temperature_2m_min")
+          else None
+      ),
+      "OM_EnYuksek_C": (
+          daily.get("temperature_2m_max", [None])[0]
+          if daily.get("temperature_2m_max")
+          else None
+      ),
+      "OM_Nem": current.get("relative_humidity_2m"),
+      "OM_Ruzgar_kmh": current.get("wind_speed_10m"),
+      "OM_Basinc_hPa": current.get("surface_pressure"),
+      "OM_Yagis_Gunluk_mm": (
+          daily.get("precipitation_sum", [None])[0]
+          if daily.get("precipitation_sum")
+          else None
+      ),
   }
 
 
@@ -104,5 +142,20 @@ def excele_ekle(yeni_kayit):
 
 
 if __name__ == "__main__":
-  veri = eregli_veri_cek()
-  excele_ekle(veri)
+  simdi = datetime.now()
+  mgm = mgm_veri_cek()
+  om = open_meteo_veri_cek()
+
+  # MGM ve Open-Meteo anlık sıcaklık farkını hesapla
+  fark = None
+  if mgm["MGM_Anlik_C"] is not None and om["OM_Anlik_C"] is not None:
+    fark = round(mgm["MGM_Anlik_C"] - om["OM_Anlik_C"], 2)
+
+  kayit = {
+      "Tarih": simdi.strftime("%Y-%m-%d"),
+      "Saat": simdi.strftime("%H:%M"),
+      "Sicaklik_Farki_C": fark,
+      **mgm,
+      **om,
+  }
+  excele_ekle(kayit)
