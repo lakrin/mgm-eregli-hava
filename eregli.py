@@ -81,12 +81,43 @@ def ciy_noktasi_hesapla(sicaklik, nem):
   return round((b * alpha) / (a - alpha), 1)
 
 
+def yas_termo_ve_delta_t(sicaklik, nem):
+  """Stull yaklaşımı ile yaş termometre sıcaklığı ve Delta-T (ilaçlama göstergesi)."""
+  if sicaklik is None or nem is None:
+    return None
+  t = float(sicaklik)
+  rh = float(nem)
+  tw = (
+      t * math.atan(0.151977 * math.sqrt(rh + 8.313659))
+      + math.atan(t + rh)
+      - math.atan(rh - 1.676331)
+      + 0.00391838 * (rh**1.5) * math.atan(0.023101 * rh)
+      - 4.686035
+  )
+  return round(t - tw, 1)
+
+
 def gdd_hesapla(t_min, t_max, baz=10.0):
   """Büyüme Derece Günleri (GDD) - varsayılan baz sıcaklık 10°C."""
   if t_min is None or t_max is None:
     return 0.0
   ort = (t_min + t_max) / 2.0
   return round(max(0.0, ort - baz), 1)
+
+
+def soguklama_saati_tahmini(t_min, t_max):
+  """Meyve ağaçları için günlük tahmini soğuklama süresi (0°C - 7.2°C arası saat)."""
+  if t_min is None or t_max is None:
+    return 0
+  saat = 0
+  for i in range(24):
+    # Basit sinüzoidal günlük sıcaklık dağılımı
+    ort = (t_min + t_max) / 2.0
+    genlik = (t_max - t_min) / 2.0
+    t_saat = ort + genlik * math.sin((i - 8) * math.pi / 12.0)
+    if 0.0 <= t_saat <= 7.2:
+      saat += 1
+  return saat
 
 
 def kumulatif_gdd_hesapla(df, simdi):
@@ -102,6 +133,15 @@ def kumulatif_gdd_hesapla(df, simdi):
     if pd.notna(t_min) and pd.notna(t_max):
       toplam += max(0.0, ((float(t_min) + float(t_max)) / 2.0) - 10.0)
   return round(toplam, 1)
+
+
+def kumulatif_soguklama_hesapla(df, simdi):
+  """Sonbahar-kış sezonu için biriken toplam tahmini soğuklama saatini hesaplar."""
+  if df.empty or "Soguklama_Saat" not in df.columns:
+    return 0
+  yil_basi = f"{simdi.year - 1}-10-01" if simdi.month < 6 else f"{simdi.year}-10-01"
+  sezon = df[df["Tarih"].astype(str) >= yil_basi]
+  return int(sezon["Soguklama_Saat"].fillna(0).sum())
 
 
 def basinc_yorumu_uret(df, kayit):
@@ -194,25 +234,34 @@ def kiyafet_tavsiyesi_uret(kayit):
   )
 
 
-def tarim_notu_uret(kayit, ciy_noktasi, gdd, kumulatif_gdd=0.0):
+def tarim_notu_uret(kayit, ciy_noktasi, gdd, kumulatif_gdd, delta_t, soguklama, kum_soguklama):
   sicaklik = kayit.get("MGM_Anlik_C") or kayit.get("OM_Anlik_C")
   ruzgar = kayit.get("MGM_Ruzgar_kmh") or kayit.get("OM_Ruzgar_kmh") or 0
   nem = kayit.get("MGM_Nem") or kayit.get("OM_Nem") or 0
   yagis = kayit.get("MGM_Yagis_24s_mm") or kayit.get("OM_Yagis_Gunluk_mm") or 0
+  et0 = kayit.get("OM_ET0_mm")
+  toprak_0 = kayit.get("OM_Toprak_0cm_C")
+  toprak_6 = kayit.get("OM_Toprak_6cm_C")
+  t_min = kayit.get("MGM_EnDusuk_C") if kayit.get("MGM_EnDusuk_C") is not None else kayit.get("OM_EnDusuk_C")
+  t_max = kayit.get("MGM_EnYuksek_C") if kayit.get("MGM_EnYuksek_C") is not None else kayit.get("OM_EnYuksek_C")
   hava = str(kayit.get("MGM_Hava_Durumu") or "").lower()
   yagisli = ("yağmur" in hava) or ("kar" in hava) or ("sağanak" in hava) or (yagis > 0.5)
 
-  # İlaçlama
+  # 1. İlaçlama ve Delta-T
   if sicaklik is not None and sicaklik < 5:
     ilac = "Uygun değil (sıcaklık düşük/don riski)."
   elif yagisli:
     ilac = "Uygun değil (yağış ilacı yıkayabilir)."
   elif ruzgar >= 15:
     ilac = f"Uygun değil (rüzgar {ruzgar} km/s, sürüklenme riski yüksek)."
+  elif delta_t is not None and delta_t > 10:
+    ilac = f"Dikkatli olun (Delta-T {delta_t}°C yüksek; damlacıklar yaprağa ulaşmadan buharlaşabilir)."
+  elif delta_t is not None and delta_t < 2:
+    ilac = f"Dikkatli olun (Delta-T {delta_t}°C çok düşük; sürüklenme/ters rüzgar riski var)."
   else:
-    ilac = "Uygun (rüzgar sakin, yağış yok; günün en ılıman saatinde uygulanabilir)."
+    ilac = f"Uygun (rüzgar sakin, yağış yok{f', Delta-T {delta_t}°C ideal aralıkta' if delta_t is not None else ''})."
 
-  # Gübreleme
+  # 2. Gübreleme
   if sicaklik is not None and sicaklik <= 2:
     gubre = "Toprak/yaprak gübrelemesi için soğuk; don geçene kadar ertelemek daha sağlıklı."
   elif yagisli and yagis < 10:
@@ -222,13 +271,42 @@ def tarim_notu_uret(kayit, ciy_noktasi, gdd, kumulatif_gdd=0.0):
   else:
     gubre = "Hava koşulları normal; bitkinin gelişim dönemine göre uygulanabilir."
 
-  # Sulama / Buharlaşma İhtiyacı
-  if yagis >= 3 or (yagisli and nem >= 75):
+  # 3. Sulama / Buharlaşma (ET0 destekli)
+  if et0 is not None:
+    su_dengesi = round(float(yagis) - float(et0), 1)
+    if su_dengesi >= 0:
+      sulama = f"Su dengesi artıda (+{su_dengesi} mm; yağış {yagis} mm, ET₀ {et0} mm). Genel olarak sulama ertelenebilir."
+    else:
+      sulama = f"Su dengesi ekside ({su_dengesi} mm; ET₀ buharlaşma {et0} mm, yağış {yagis} mm). Nem kaybı artabilir."
+  elif yagis >= 3 or (yagisli and nem >= 75):
     sulama = "Yağış desteği var; genel olarak sulama ertelenebilir (toprak nemi ve bitkiye göre kontrol edin)."
   elif ruzgar >= 20 and nem < 50:
     sulama = "Rüzgar ve düşük nem nedeniyle buharlaşma eğilimi yüksek; nem kaybı artabilir."
   else:
     sulama = "Buharlaşma normal seviyede; sulama kararı toprak nemi ve bitkinin dönemine göre verilebilir."
+
+  # 4. Mantar Hastalığı Riski
+  if sicaklik is not None and 10 <= sicaklik <= 25 and nem >= 80:
+    mantar = "Yüksek (ılıman sıcaklık ve yüksek nem fungal hastalıklar için uygun)."
+  elif sicaklik is not None and 8 <= sicaklik <= 28 and nem >= 70:
+    mantar = "Orta (yaprak ıslaklığı ve havalanmaya dikkat edilebilir)."
+  else:
+    mantar = "Düşük"
+
+  # 5. Isı Stresi / Gün İçi Sıcaklık Farkı
+  stres_notu = ""
+  if t_max is not None and t_min is not None:
+    gun_fark = round(float(t_max) - float(t_min), 1)
+    if float(t_max) >= 35:
+      stres_notu = f"<br><b>Sıcaklık Stresi:</b> Yüksek ({t_max} °C) — bitkilerde su stresi görülebilir."
+    elif gun_fark >= 15:
+      stres_notu = f"<br><b>Gün İçi Fark Uyarısı:</b> Gece-gündüz farkı yüksek ({gun_fark} °C) — hassas bitkilerde stres oluşabilir."
+
+  # 6. Toprak Sıcaklığı
+  toprak_metni = (
+      f"<b>Toprak Sıcaklığı:</b> Yüzey (0 cm) {toprak_0} °C | Kök (6 cm) {toprak_6} °C"
+      if toprak_0 is not None and toprak_6 is not None else ""
+  )
 
   # Çiy noktası yorumu
   if ciy_noktasi is not None and sicaklik is not None:
@@ -254,10 +332,13 @@ def tarim_notu_uret(kayit, ciy_noktasi, gdd, kumulatif_gdd=0.0):
   return (
       f"<b>İlaçlama:</b> {ilac}<br>"
       f"<b>Gübreleme:</b> {gubre}<br>"
-      f"<b>Sulama:</b> {sulama}<br>"
+      f"<b>Sulama / Buharlaşma:</b> {sulama}<br>"
+      f"<b>Mantar Hastalığı Riski:</b> {mantar}<br>"
+      f"{f'{toprak_metni}<br>' if toprak_metni else ''}"
       f"<b>Çiy Noktası:</b> {ciy_metni}<br>"
-      f"<b>GDD (Bitki Gelişim Isısı):</b> {gdd} ({gdd_yorum}) | "
-      f"<b>Yıl İçi Toplam:</b> {kumulatif_gdd}"
+      f"<b>GDD (Bitki Gelişim Isısı):</b> {gdd} ({gdd_yorum}) | <b>Yıl İçi Toplam:</b> {kumulatif_gdd}<br>"
+      f"<b>Soğuklama Süresi (0–7.2°C):</b> Bugün ~{soguklama} saat | <b>Sezon Toplamı:</b> ~{kum_soguklama} saat"
+      f"{stres_notu}"
   )
 
 
@@ -333,8 +414,8 @@ def open_meteo_veri_cek():
     url = (
         "https://api.open-meteo.com/v1/forecast"
         f"?latitude={EREGLI_LAT}&longitude={EREGLI_LON}"
-        "&current=temperature_2m,relative_humidity_2m,wind_speed_10m,surface_pressure,precipitation"
-        "&daily=temperature_2m_max,temperature_2m_min,precipitation_sum"
+        "&current=temperature_2m,relative_humidity_2m,wind_speed_10m,surface_pressure,precipitation,soil_temperature_0cm,soil_temperature_6cm"
+        "&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,et0_fao_evapotranspiration"
         "&forecast_days=2&timezone=Europe%2FIstanbul"
     )
     r = requests.get(url, timeout=15)
@@ -346,6 +427,7 @@ def open_meteo_veri_cek():
     tmin = daily.get("temperature_2m_min", [])
     tmax = daily.get("temperature_2m_max", [])
     prec = daily.get("precipitation_sum", [])
+    et0 = daily.get("et0_fao_evapotranspiration", [])
 
     return {
         "OM_Anlik_C": current.get("temperature_2m"),
@@ -357,6 +439,9 @@ def open_meteo_veri_cek():
         "OM_Ruzgar_kmh": current.get("wind_speed_10m"),
         "OM_Basinc_hPa": current.get("surface_pressure"),
         "OM_Yagis_Gunluk_mm": prec[0] if len(prec) > 0 else None,
+        "OM_ET0_mm": et0[0] if len(et0) > 0 else None,
+        "OM_Toprak_0cm_C": current.get("soil_temperature_0cm"),
+        "OM_Toprak_6cm_C": current.get("soil_temperature_6cm"),
     }
   except Exception as e:
     print(f"Open-Meteo hatası: {e}")
@@ -370,6 +455,9 @@ def open_meteo_veri_cek():
         "OM_Ruzgar_kmh": None,
         "OM_Basinc_hPa": None,
         "OM_Yagis_Gunluk_mm": None,
+        "OM_ET0_mm": None,
+        "OM_Toprak_0cm_C": None,
+        "OM_Toprak_6cm_C": None,
     }
 
 
@@ -778,10 +866,16 @@ if __name__ == "__main__":
   if mgm["MGM_Anlik_C"] is not None and om["OM_Anlik_C"] is not None:
     fark = round(mgm["MGM_Anlik_C"] - om["OM_Anlik_C"], 2)
 
+  soguklama = soguklama_saati_tahmini(
+      mgm.get("MGM_EnDusuk_C") if mgm.get("MGM_EnDusuk_C") is not None else om.get("OM_EnDusuk_C"),
+      mgm.get("MGM_EnYuksek_C") if mgm.get("MGM_EnYuksek_C") is not None else om.get("OM_EnYuksek_C"),
+  )
+
   kayit = {
       "Tarih": simdi.strftime("%Y-%m-%d"),
       "Saat": simdi.strftime("%H:%M"),
       "Sicaklik_Farki_C": fark,
+      "Soguklama_Saat": soguklama,
       **mgm,
       **om,
       **met,
@@ -792,23 +886,25 @@ if __name__ == "__main__":
   df = excele_ekle(kayit)
   don_arsivine_ekle(kayit, don_bu_gece, don_yarin)
 
-  ciy = ciy_noktasi_hesapla(
-      kayit.get("MGM_Anlik_C") or kayit.get("OM_Anlik_C"),
-      kayit.get("MGM_Nem") or kayit.get("OM_Nem"),
-  )
+  sic_anlik = kayit.get("MGM_Anlik_C") if kayit.get("MGM_Anlik_C") is not None else kayit.get("OM_Anlik_C")
+  nem_anlik = kayit.get("MGM_Nem") if kayit.get("MGM_Nem") is not None else kayit.get("OM_Nem")
+
+  ciy = ciy_noktasi_hesapla(sic_anlik, nem_anlik)
+  delta_t = yas_termo_ve_delta_t(sic_anlik, nem_anlik)
   gdd = gdd_hesapla(
-      kayit.get("MGM_EnDusuk_C") or kayit.get("OM_EnDusuk_C"),
-      kayit.get("MGM_EnYuksek_C") or kayit.get("OM_EnYuksek_C"),
+      kayit.get("MGM_EnDusuk_C") if kayit.get("MGM_EnDusuk_C") is not None else kayit.get("OM_EnDusuk_C"),
+      kayit.get("MGM_EnYuksek_C") if kayit.get("MGM_EnYuksek_C") is not None else kayit.get("OM_EnYuksek_C"),
   )
   kumulatif_gdd = kumulatif_gdd_hesapla(df, simdi)
+  kum_soguklama = kumulatif_soguklama_hesapla(df, simdi)
   mgm_mae, om_mae, gun_sayisi = dogruluk_karnesi_hesapla(df)
   trend_html = trend_ve_rekor_hesapla(df, kayit)
   tarihte_bugun_html = tarihte_bugun_getir(df, simdi)
   kiyafet_html = kiyafet_tavsiyesi_uret(kayit)
-  tarim_html = tarim_notu_uret(kayit, ciy, gdd, kumulatif_gdd)
+  tarim_html = tarim_notu_uret(kayit, ciy, gdd, kumulatif_gdd, delta_t, soguklama, kum_soguklama)
   hissedilen = hissedilen_sicaklik(
-      kayit.get("MGM_Anlik_C") or kayit.get("OM_Anlik_C"),
-      kayit.get("MGM_Ruzgar_kmh") or kayit.get("OM_Ruzgar_kmh"),
+      sic_anlik,
+      kayit.get("MGM_Ruzgar_kmh") if kayit.get("MGM_Ruzgar_kmh") is not None else kayit.get("OM_Ruzgar_kmh"),
   )
   basinc_yorum = basinc_yorumu_uret(df, kayit)
   haftalik_html = haftalik_ozet_uret(df, simdi)
