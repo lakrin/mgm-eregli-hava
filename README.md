@@ -1,13 +1,18 @@
 # Konya Ereğli Günlük Hava Durumu Arşivi
 
-Bu depo, her gün otomatik olarak **MGM** ve **Open-Meteo** üzerinden Konya Ereğli verilerini çeker, karşılaştırır ve Excel dosyasında arşivler.
+Bu depo, her gün otomatik olarak **MGM**, **Open-Meteo** ve **MET Norway** üzerinden Konya Ereğli verilerini çeker, karşılaştırır ve Excel dosyasında arşivler.
 
-## Son Güncelleme (2026-12-28 14:45)
-* **MGM Anlık:** 5.9 °C (Hafif Yağmurlu)
+> **Aktif Uyarılar:** DON RİSKİ, YAĞIŞ
+
+## Son Güncelleme (2026-12-28 14:59)
+* **MGM Anlık:** 6.1 °C (Hafif Yağmurlu)
 * **Open-Meteo Anlık:** 7.5 °C
-* **Sıcaklık Farkı (MGM - OM):** -1.6 °C
-* **Nem:** MGM %93 | Open-Meteo %70
+* **MET Norway Anlık:** 5.6 °C
+* **Sıcaklık Farkı (MGM - OM):** -1.4 °C
 * **Yarınki En Yüksek Tahmin:** MGM 4 °C | Open-Meteo 6.6 °C
+
+## Tahmin Doğruluk Karnesi
+*İlk doğruluk kıyaslaması yarından itibaren (en az 2 ardışık gün biriktiğinde) otomatik hesaplanacaktır.*
 
 ## Sıcaklık Karşılaştırma Grafiği
 ![Sıcaklık Karşılaştırma Grafiği](sicaklik_karsilastirma.png)
