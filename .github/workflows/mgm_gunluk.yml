@@ -26,6 +26,8 @@ jobs:
       - name: Scripti calistir (Turkiye saatiyle)
         env:
           TZ: Europe/Istanbul
+          GMAIL_USER: ${{ secrets.GMAIL_USER }}
+          GMAIL_PASS: ${{ secrets.GMAIL_PASS }}
         run: python eregli.py
 
       - name: Guncel dosyalari kaydet
