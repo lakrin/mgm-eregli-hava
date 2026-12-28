@@ -4,6 +4,7 @@ from email.mime.application import MIMEApplication
 from email.mime.image import MIMEImage
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
+import json
 import math
 import os
 import smtplib
@@ -35,6 +36,7 @@ GRAFIK_NEM_RUZGAR = "nem_ruzgar_karsilastirma.png"
 GRAFIK_SAPMA = "kaynak_sapma_grafigi.png"
 README_DOSYASI = "README.md"
 HTML_PANEL_DOSYASI = "index.html"
+DATA_JSON_DOSYASI = "data.json"
 
 EREGLI_LAT = 37.5133
 EREGLI_LON = 34.0467
@@ -670,8 +672,32 @@ def dogruluk_karnesi_hesapla(df):
   return mgm_mae, om_mae, max(len(mgm_hatalar), len(om_hatalar)), yagis_oran, yagis_toplam
 
 
+def kalibre_tahmin_hesapla(kayit, mgm_mae, om_mae):
+  mgm_t = kayit.get("MGM_Yarin_EnYuksek_C")
+  om_t = kayit.get("OM_Yarin_EnYuksek_C")
+  if mgm_t is None and om_t is None:
+    return None, "Veri yok"
+  if mgm_t is None:
+    return om_t, "Sadece Open-Meteo"
+  if om_t is None:
+    return mgm_t, "Sadece MGM"
+
+  # Yeterli geçmiş yoksa veya hata sıfırsa %50-%50 al
+  if not mgm_mae or not om_mae:
+    return round((mgm_t + om_t) / 2, 1), "50/50 Eşit Ağırlık"
+
+  # Hata payı düşük olana daha yüksek ağırlık (ters orantılı)
+  w_mgm = 1.0 / max(mgm_mae, 0.1)
+  w_om = 1.0 / max(om_mae, 0.1)
+  toplam_w = w_mgm + w_om
+  agirlik_mgm = round((w_mgm / toplam_w) * 100)
+  agirlik_om = 100 - agirlik_mgm
+
+  tahmin = round((mgm_t * w_mgm + om_t * w_om) / toplam_w, 1)
+  return tahmin, f"MGM %{agirlik_mgm} / OM %{agirlik_om}"
+
+
 def periodik_grafik_uret(df, simdi):
-  """90, 180 ve 365 günlük grafikleri sadece ilgili dönem sonlarında (veya GRAFIK_MODU='hepsi' iken) üretir."""
   uretilenler = []
   son_gun = calendar.monthrange(simdi.year, simdi.month)[1]
   hepsi = (GRAFIK_MODU == "hepsi")
@@ -706,7 +732,28 @@ def periodik_grafik_uret(df, simdi):
   return uretilenler
 
 
-def grafikleri_readme_ve_panel_guncelle(df, son_kayit, uyarilar, kisa_ozet_html):
+def data_json_kaydet(son_kayit, uyarilar, kalibre_tahmin, kalibre_aciklama):
+  veri = {
+      "tarih": son_kayit["Tarih"],
+      "saat": son_kayit["Saat"],
+      "mgm_sicaklik_c": son_kayit.get("MGM_Anlik_C"),
+      "mgm_hava_durumu": son_kayit.get("MGM_Hava_Durumu"),
+      "mgm_nem": son_kayit.get("MGM_Nem"),
+      "mgm_ruzgar_kmh": son_kayit.get("MGM_Ruzgar_kmh"),
+      "om_sicaklik_c": son_kayit.get("OM_Anlik_C"),
+      "met_sicaklik_c": son_kayit.get("MET_Anlik_C"),
+      "yagis_saatleri": son_kayit.get("OM_Yagis_Saatleri"),
+      "don_riski": son_kayit.get("Don_Riski_Var"),
+      "don_siddeti": son_kayit.get("Don_Siddeti"),
+      "uyarilar": uyarilar,
+      "kalibre_yarin_max_c": kalibre_tahmin,
+      "kalibre_agirlik": kalibre_aciklama,
+  }
+  with open(DATA_JSON_DOSYASI, "w", encoding="utf-8") as f:
+    json.dump(veri, f, ensure_ascii=False, indent=2)
+
+
+def grafikleri_readme_ve_panel_guncelle(df, son_kayit, uyarilar, kisa_ozet_html, kalibre_tahmin, kalibre_aciklama):
   son_30 = df.tail(30).copy()
 
   plt.figure(figsize=(10, 4.5))
@@ -759,6 +806,7 @@ def grafikleri_readme_ve_panel_guncelle(df, son_kayit, uyarilar, kisa_ozet_html)
   plt.close()
 
   uyari_md = f"\n> **Aktif Uyarılar:** {', '.join(uyarilar)}\n" if uyarilar else ""
+  kalibre_md = f"* **Kalibre Yarınki En Yüksek Tahmin:** {kalibre_tahmin} °C *({kalibre_aciklama})*\n" if kalibre_tahmin is not None else ""
   readme_icerik = f"""# Konya Ereğli Günlük Hava Durumu Arşivi
 
 Bu depo, her gün otomatik olarak **MGM**, **Open-Meteo** ve **MET Norway** üzerinden Konya Ereğli verilerini çeker, karşılaştırır ve Excel dosyasında arşivler. Don riski tespit edilen günler ayrıca `{DON_ARSIV_DOSYASI}` dosyasına kaydedilir.
@@ -768,7 +816,7 @@ Bu depo, her gün otomatik olarak **MGM**, **Open-Meteo** ve **MET Norway** üze
 * **Open-Meteo Anlık:** {son_kayit['OM_Anlik_C']} °C
 * **MET Norway Anlık:** {son_kayit['MET_Anlik_C']} °C
 * **Rüzgar:** {son_kayit.get('MGM_Ruzgar_kmh', '-')} km/s — {son_kayit.get('MGM_Ruzgar_Yon', '-')}
-
+{kalibre_md}
 ## Grafikler
 ![Sıcaklık Karşılaştırma Grafiği]({GRAFIK_SICAKLIK})
 ![Nem ve Rüzgar Grafiği]({GRAFIK_NEM_RUZGAR})
@@ -788,7 +836,6 @@ Bu projeyi kendi depona (Fork) alarak veya indirerek kullanabilirsin:
   with open(README_DOSYASI, "w", encoding="utf-8") as f:
     f.write(readme_icerik)
 
-  # Canlı mini web paneli (index.html)
   panel_html = f"""<!DOCTYPE html>
 <html lang="tr">
 <head>
@@ -816,6 +863,7 @@ Bu projeyi kendi depona (Fork) alarak veya indirerek kullanabilirsin:
       <tr><td>Open-Meteo</td><td>{son_kayit['OM_Anlik_C']} °C</td><td>%{son_kayit['OM_Nem']}</td><td>{son_kayit['OM_Ruzgar_kmh']} km/s</td></tr>
       <tr><td>MET Norway</td><td>{son_kayit['MET_Anlik_C']} °C</td><td>%{son_kayit['MET_Nem']}</td><td>{son_kayit['MET_Ruzgar_kmh']} km/s</td></tr>
     </table>
+    {f'<p style="margin-bottom:0; margin-top:10px; font-size:14px;"><strong>Kalibre Yarınki En Yüksek Tahmin:</strong> {kalibre_tahmin} °C ({kalibre_aciklama})</p>' if kalibre_tahmin is not None else ''}
   </div>
   <div class="kart"><img src="{GRAFIK_SICAKLIK}" alt="Sıcaklık"></div>
   <div class="kart"><img src="{GRAFIK_NEM_RUZGAR}" alt="Nem ve Rüzgar"></div>
@@ -829,7 +877,7 @@ Bu projeyi kendi depona (Fork) alarak veya indirerek kullanabilirsin:
 def eposta_gonder(
     kayit, uyarilar, mgm_mae, om_mae, gun_sayisi, yagis_oran, yagis_toplam,
     trend_html, kiyafet_html, tarim_html, hissedilen, tarihte_bugun_html,
-    kisa_ozet_html, haftalik_html, periyodik_grafikler
+    kisa_ozet_html, haftalik_html, periyodik_grafikler, kalibre_tahmin, kalibre_aciklama
 ):
   gmail_user = os.environ.get("GMAIL_USER")
   gmail_pass = os.environ.get("GMAIL_PASS")
@@ -853,6 +901,10 @@ def eposta_gonder(
       if haftalik_html else ""
   )
   yagis_karne = f" | Yağış İsabeti ({yagis_toplam} gün): %{yagis_oran}" if yagis_oran is not None else ""
+  kalibre_satir = (
+      f"<strong>Ereğli Kalibre Tahmini (Yarın En Yüksek):</strong> {kalibre_tahmin} °C <small>({kalibre_aciklama})</small><br>"
+      if kalibre_tahmin is not None else ""
+  )
 
   ek_grafik_html = "".join(
       f'<p><strong>{etiket}</strong><br><img src="cid:pgrafik{idx}" style="max-width:100%; border:1px solid #ddd; border-radius:6px;"></p>'
@@ -893,6 +945,7 @@ def eposta_gonder(
           <strong>Hissedilen Sıcaklık:</strong> {hissedilen if hissedilen is not None else '-'} °C<br>
           <strong>Anlık Fark (MGM - OM):</strong> {kayit['Sicaklik_Farki_C']} °C<br>
           <strong>Yarınki En Yüksek Tahmin:</strong> MGM {kayit['MGM_Yarin_EnYuksek_C']} °C | Open-Meteo {kayit['OM_Yarin_EnYuksek_C']} °C<br>
+          {kalibre_satir}
           {f'<strong>Trend:</strong> {trend_html}<br>' if trend_html else ''}
           {f'<strong>Tahmin Doğruluk Karnesi ({gun_sayisi} gün):</strong> MGM ±{mgm_mae} °C | OM ±{om_mae} °C{yagis_karne}' if gun_sayisi > 0 else ''}
         </p>
@@ -993,7 +1046,6 @@ def excele_ekle(yeni_kayit):
   yeni_df = pd.DataFrame([yeni_kayit])
   if os.path.exists(EXCEL_DOSYASI):
     mevcut_df = pd.read_excel(EXCEL_DOSYASI)
-    # Aynı gün tekrar çalıştırılırsa eski satırı silip güncel veriyle üzerine yazar
     mevcut_df = mevcut_df[mevcut_df["Tarih"].astype(str) != yeni_kayit["Tarih"]]
     birlesik_df = pd.concat([mevcut_df, yeni_df], ignore_index=True)
   else:
@@ -1045,6 +1097,7 @@ if __name__ == "__main__":
   kumulatif_gdd = kumulatif_gdd_hesapla(df, simdi)
   kum_soguklama = kumulatif_soguklama_hesapla(df, simdi)
   mgm_mae, om_mae, gun_sayisi, yagis_oran, yagis_toplam = dogruluk_karnesi_hesapla(df)
+  kalibre_tahmin, kalibre_aciklama = kalibre_tahmin_hesapla(kayit, mgm_mae, om_mae)
   trend_html = trend_ve_rekor_hesapla(df, kayit)
   tarihte_bugun_html = tarihte_bugun_getir(df, simdi)
   kiyafet_html = kiyafet_tavsiyesi_uret(kayit)
@@ -1058,10 +1111,11 @@ if __name__ == "__main__":
   kisa_ozet_html = gunluk_kisa_ozet_uret(kayit, hissedilen, don_bu_gece, don_yarin, don_siddet, basinc_yorum)
 
   periyodik_grafikler = periodik_grafik_uret(df, simdi)
-  grafikleri_readme_ve_panel_guncelle(df, kayit, uyarilar, kisa_ozet_html)
+  data_json_kaydet(kayit, uyarilar, kalibre_tahmin, kalibre_aciklama)
+  grafikleri_readme_ve_panel_guncelle(df, kayit, uyarilar, kisa_ozet_html, kalibre_tahmin, kalibre_aciklama)
   eposta_gonder(
       kayit, uyarilar, mgm_mae, om_mae, gun_sayisi, yagis_oran, yagis_toplam,
       trend_html, kiyafet_html, tarim_html, hissedilen, tarihte_bugun_html,
-      kisa_ozet_html, haftalik_html, periyodik_grafikler
+      kisa_ozet_html, haftalik_html, periyodik_grafikler, kalibre_tahmin, kalibre_aciklama
   )
   aylik_ozet_gonder_gerekirse(df, simdi)
