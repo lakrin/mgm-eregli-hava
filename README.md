@@ -4,11 +4,11 @@ Bu depo, her gün otomatik olarak **MGM**, **Open-Meteo** ve **MET Norway** üze
 
 > **Aktif Uyarılar:** DON RİSKİ (Bu Gece), DON RİSKİ (Yarın), YAĞIŞ
 
-## Son Güncelleme (2026-12-28 15:24)
+## Son Güncelleme (2026-12-28 15:35)
 * **MGM Anlık:** 6.2 °C (Hafif Yağmurlu)
-* **Open-Meteo Anlık:** 7.3 °C
+* **Open-Meteo Anlık:** 7.2 °C
 * **MET Norway Anlık:** 5.8 °C
-* **Sıcaklık Farkı (MGM - OM):** -1.1 °C
+* **Sıcaklık Farkı (MGM - OM):** -1.0 °C
 
 ## Grafikler
 ![Sıcaklık Karşılaştırma Grafiği](sicaklik_karsilastirma.png)
