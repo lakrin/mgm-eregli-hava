@@ -2,13 +2,14 @@
 
 Bu depo, her gün otomatik olarak **MGM**, **Open-Meteo** ve **MET Norway** üzerinden Konya Ereğli verilerini çeker, karşılaştırır ve Excel dosyasında arşivler. Don riski tespit edilen günler ayrıca `don_riski_arsivi.xlsx` dosyasına kaydedilir.
 
-> **Aktif Uyarılar:** DON RİSKİ (Bu Gece - Orta Şiddette Don), DON RİSKİ (Yarın - Orta Şiddette Don)
+> **Aktif Uyarılar:** DON RİSKİ (Bu Gece - Orta Şiddette Don), DON RİSKİ (Yarın - Orta Şiddette Don), YAĞIŞ
 
-## Son Güncelleme (2026-12-28 17:30)
-* **MGM Anlık:** 5.9 °C (Az Bulutlu) — Ölçüm Saati: 17:24
-* **Open-Meteo Anlık:** 6.4 °C
+## Son Güncelleme (2026-12-28 17:57)
+* **MGM Anlık:** 5.8 °C (Hafif Yağmurlu) — Ölçüm Saati: 17:54
+* **Open-Meteo Anlık:** 6.1 °C
 * **MET Norway Anlık:** 5.2 °C
-* **Rüzgar:** 6.12 km/s — KB (Karayel) (308°)
+* **Rüzgar:** 5.4 km/s — KB (Karayel) (298°)
+* **Kalibre Yarınki En Yüksek Tahmin:** 5.5 °C *(50/50 Eşit Ağırlık)*
 
 ## Grafikler
 ![Sıcaklık Karşılaştırma Grafiği](sicaklik_karsilastirma.png)
