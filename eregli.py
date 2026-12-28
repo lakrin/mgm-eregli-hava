@@ -111,7 +111,6 @@ def soguklama_saati_tahmini(t_min, t_max):
     return 0
   saat = 0
   for i in range(24):
-    # Basit sinüzoidal günlük sıcaklık dağılımı
     ort = (t_min + t_max) / 2.0
     genlik = (t_max - t_min) / 2.0
     t_saat = ort + genlik * math.sin((i - 8) * math.pi / 12.0)
@@ -235,10 +234,22 @@ def kiyafet_tavsiyesi_uret(kayit):
 
 
 def tarim_notu_uret(kayit, ciy_noktasi, gdd, kumulatif_gdd, delta_t, soguklama, kum_soguklama):
-  sicaklik = kayit.get("MGM_Anlik_C") or kayit.get("OM_Anlik_C")
-  ruzgar = kayit.get("MGM_Ruzgar_kmh") or kayit.get("OM_Ruzgar_kmh") or 0
-  nem = kayit.get("MGM_Nem") or kayit.get("OM_Nem") or 0
-  yagis = kayit.get("MGM_Yagis_24s_mm") or kayit.get("OM_Yagis_Gunluk_mm") or 0
+  sicaklik = kayit.get("MGM_Anlik_C") if kayit.get("MGM_Anlik_C") is not None else kayit.get("OM_Anlik_C")
+  ruzgar = kayit.get("MGM_Ruzgar_kmh") if kayit.get("MGM_Ruzgar_kmh") is not None else (kayit.get("OM_Ruzgar_kmh") or 0)
+  nem = kayit.get("MGM_Nem") if kayit.get("MGM_Nem") is not None else (kayit.get("OM_Nem") or 0)
+
+  mgm_yagis = kayit.get("MGM_Yagis_24s_mm")
+  om_yagis = kayit.get("OM_Yagis_Gunluk_mm")
+  yagis = (
+      mgm_yagis if mgm_yagis is not None
+      else (om_yagis if om_yagis is not None else 0)
+  )
+  yagis_detay = (
+      f"MGM ölçümü: {mgm_yagis} mm (OM tahmini: {om_yagis} mm)"
+      if mgm_yagis is not None and om_yagis is not None
+      else f"yağış: {yagis} mm"
+  )
+
   et0 = kayit.get("OM_ET0_mm")
   toprak_0 = kayit.get("OM_Toprak_0cm_C")
   toprak_6 = kayit.get("OM_Toprak_6cm_C")
@@ -274,10 +285,12 @@ def tarim_notu_uret(kayit, ciy_noktasi, gdd, kumulatif_gdd, delta_t, soguklama, 
   # 3. Sulama / Buharlaşma (ET0 destekli)
   if et0 is not None:
     su_dengesi = round(float(yagis) - float(et0), 1)
-    if su_dengesi >= 0:
-      sulama = f"Su dengesi artıda (+{su_dengesi} mm; yağış {yagis} mm, ET₀ {et0} mm). Genel olarak sulama ertelenebilir."
+    if su_dengesi >= 2:
+      sulama = f"Su dengesi belirgin şekilde artıda (+{su_dengesi} mm; {yagis_detay}, ET₀ {et0} mm). Genel olarak sulama ertelenebilir."
+    elif su_dengesi >= 0:
+      sulama = f"Su dengesi hafif artıda/dengede (+{su_dengesi} mm; {yagis_detay}, ET₀ {et0} mm), ancak yağış hafif olduğu için derin toprak nemi kontrol edilmeli."
     else:
-      sulama = f"Su dengesi ekside ({su_dengesi} mm; ET₀ buharlaşma {et0} mm, yağış {yagis} mm). Nem kaybı artabilir."
+      sulama = f"Su dengesi ekside ({su_dengesi} mm; {yagis_detay}, ET₀ buharlaşma {et0} mm). Nem kaybı artabilir."
   elif yagis >= 3 or (yagisli and nem >= 75):
     sulama = "Yağış desteği var; genel olarak sulama ertelenebilir (toprak nemi ve bitkiye göre kontrol edin)."
   elif ruzgar >= 20 and nem < 50:
