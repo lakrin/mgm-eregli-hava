@@ -1,10 +1,13 @@
 from datetime import datetime
+from email.mime.multipart import MIMEMultipart
+from email.mime.text import MIMEText
 import os
+import smtplib
 import matplotlib
 import pandas as pd
 import requests
 
-matplotlib.use("Agg")  # Sunucuda (ekransız ortamda) grafik çizmek için şart
+matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
 HEADERS = {
@@ -161,7 +164,6 @@ def open_meteo_veri_cek():
 
 
 def grafik_ve_readme_guncelle(df, son_kayit):
-  # Sıcaklık karşılaştırma grafiği çiz
   son_30 = df.tail(30).copy()
   plt.figure(figsize=(10, 5))
   plt.plot(
@@ -188,7 +190,6 @@ def grafik_ve_readme_guncelle(df, son_kayit):
   plt.savefig(GRAFIK_DOSYASI, dpi=150)
   plt.close()
 
-  # README.md dosyasını güncel özet ve grafikle yenile
   readme_icerik = f"""# Konya Ereğli Günlük Hava Durumu Arşivi
 
 Bu depo, her gün otomatik olarak **MGM** ve **Open-Meteo** üzerinden Konya Ereğli verilerini çeker, karşılaştırır ve Excel dosyasında arşivler.
@@ -205,6 +206,52 @@ Bu depo, her gün otomatik olarak **MGM** ve **Open-Meteo** üzerinden Konya Ere
 """
   with open(README_DOSYASI, "w", encoding="utf-8") as f:
     f.write(readme_icerik)
+
+
+def eposta_gonder(kayit):
+  gmail_user = os.environ.get("GMAIL_USER")
+  gmail_pass = os.environ.get("GMAIL_PASS")
+  if not gmail_user or not gmail_pass:
+    print("GMAIL_USER veya GMAIL_PASS tanımlı değil, e-posta atlandı.")
+    return
+
+  msg = MIMEMultipart()
+  msg["From"] = gmail_user
+  msg["To"] = gmail_user
+  msg["Subject"] = f"Ereğli Hava Durumu Özeti ({kayit['Tarih']})"
+
+  icerik = f"""Konya Ereğli Günlük Hava Durumu Özeti
+Tarih / Saat: {kayit['Tarih']} {kayit['Saat']}
+
+--- MGM (Yerel İstasyon) ---
+Anlık Sıcaklık: {kayit['MGM_Anlik_C']} °C
+Hava Durumu: {kayit['MGM_Hava_Durumu']}
+En Düşük / En Yüksek: {kayit['MGM_EnDusuk_C']} °C / {kayit['MGM_EnYuksek_C']} °C
+Nem: %{kayit['MGM_Nem']}
+Rüzgar: {kayit['MGM_Ruzgar_kmh']} km/s
+
+--- Open-Meteo (Küresel Model) ---
+Anlık Sıcaklık: {kayit['OM_Anlik_C']} °C
+En Düşük / En Yüksek: {kayit['OM_EnDusuk_C']} °C / {kayit['OM_EnYuksek_C']} °C
+Nem: %{kayit['OM_Nem']}
+Rüzgar: {kayit['OM_Ruzgar_kmh']} km/s
+
+--- Karşılaştırma ---
+Anlık Sıcaklık Farkı (MGM - OM): {kayit['Sicaklik_Farki_C']} °C
+
+--- Yarınki En Yüksek Tahmin ---
+MGM: {kayit['MGM_Yarin_EnYuksek_C']} °C
+Open-Meteo: {kayit['OM_Yarin_EnYuksek_C']} °C
+"""
+  msg.attach(MIMEText(icerik, "plain", "utf-8"))
+
+  try:
+    with smtplib.SMTP_SSL("smtp.gmail.com", 465) as server:
+      server.login(gmail_user, gmail_pass)
+      server.sendmail(gmail_user, gmail_user, msg.as_string())
+    print("Günlük özet e-postası başarıyla gönderildi.")
+  except Exception as e:
+    print(f"E-posta gönderilirken hata oluştu: {e}")
 
 
 def excele_ekle(yeni_kayit):
@@ -242,3 +289,4 @@ if __name__ == "__main__":
   }
   df = excele_ekle(kayit)
   grafik_ve_readme_guncelle(df, kayit)
+  eposta_gonder(kayit)
