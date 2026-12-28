@@ -125,19 +125,24 @@ def mgm_saat_tr(veri_zamani):
     return str(veri_zamani)
 
 
-def yagis_saatlerini_grupla(saat_listesi, yagis_listesi, olasilik_listesi=None, bugun_tarih=""):
+def yagis_saatlerini_grupla(
+    saat_listesi, yagis_listesi, olasilik_listesi=None, hedef_tarih="", etiket="Bugün"
+):
   yagisli_saatler = []
   for i, zaman in enumerate(saat_listesi):
-    if not str(zaman).startswith(bugun_tarih):
+    if not str(zaman).startswith(hedef_tarih):
       continue
     mm = yagis_listesi[i] if i < len(yagis_listesi) and yagis_listesi[i] is not None else 0
-    ol = olasilik_listesi[i] if olasilik_listesi and i < len(olasilik_listesi) and olasilik_listesi[i] is not None else 0
+    ol = (
+        olasilik_listesi[i]
+        if olasilik_listesi and i < len(olasilik_listesi) and olasilik_listesi[i] is not None
+        else 0
+    )
     if mm >= 0.1 or ol >= 50:
-      saat_int = int(str(zaman)[11:13])
-      yagisli_saatler.append(saat_int)
+      yagisli_saatler.append(int(str(zaman)[11:13]))
 
   if not yagisli_saatler:
-    return "Bugün saatlik yağış beklenmiyor."
+    return f"{etiket} saatlik yağış beklenmiyor."
 
   araliklar = []
   bas = bit = yagisli_saatler[0]
@@ -148,7 +153,7 @@ def yagis_saatlerini_grupla(saat_listesi, yagis_listesi, olasilik_listesi=None, 
       araliklar.append(f"{bas:02d}:00–{bit + 1:02d}:00")
       bas = bit = s
   araliklar.append(f"{bas:02d}:00–{bit + 1:02d}:00")
-  return f"Bugün {' ve '.join(araliklar)} arası yağış bekleniyor."
+  return f"{etiket} {' ve '.join(araliklar)} arası yağış bekleniyor."
 
 
 def hissedilen_sicaklik(sicaklik, ruzgar_kmh):
@@ -258,6 +263,7 @@ def gunluk_kisa_ozet_uret(kayit, hissedilen, don_bu_gece, don_yarin, don_siddet,
   sic = kayit.get("MGM_Anlik_C") if kayit.get("MGM_Anlik_C") is not None else kayit.get("OM_Anlik_C")
   yarin_max = kayit.get("MGM_Yarin_EnYuksek_C") if kayit.get("MGM_Yarin_EnYuksek_C") is not None else kayit.get("OM_Yarin_EnYuksek_C")
   yagis_saat = kayit.get("OM_Yagis_Saatleri") or ""
+  yarin_yagis_saat = kayit.get("OM_Yarin_Yagis_Saatleri") or ""
 
   if sic is None:
     return "Bugün Ereğli için güncel özet hazırlanıyor."
@@ -280,8 +286,13 @@ def gunluk_kisa_ozet_uret(kayit, hissedilen, don_bu_gece, don_yarin, don_siddet,
     don_cumle = f"Yarın en yüksek sıcaklığın {yarin_max}°C civarında olması bekleniyor." if yarin_max is not None else ""
 
   yagis_ek = f" {yagis_saat}" if "beklenmiyor" not in yagis_saat and yagis_saat else ""
+  yarin_ek = (
+      f" {yarin_yagis_saat}"
+      if kayit.get("Slot") == "gun_sonu" and yarin_yagis_saat
+      else ""
+  )
   ek = f" {basinc_yorum}" if basinc_yorum else ""
-  return f"{giris} {don_cumle}{yagis_ek}{ek}".strip()
+  return f"{giris} {don_cumle}{yagis_ek}{yarin_ek}{ek}".strip()
 
 
 def kiyafet_tavsiyesi_uret(kayit):
@@ -317,6 +328,7 @@ def tarim_notu_uret(kayit, ciy_noktasi, gdd, kumulatif_gdd, delta_t, soguklama, 
   mgm_yagis = kayit.get("MGM_Yagis_24s_mm")
   om_yagis = kayit.get("OM_Yagis_Gunluk_mm")
   yagis_saat = kayit.get("OM_Yagis_Saatleri") or "-"
+  yarin_yagis_saat = kayit.get("OM_Yarin_Yagis_Saatleri") or "-"
   yagis = mgm_yagis if mgm_yagis is not None else (om_yagis if om_yagis is not None else 0)
   yagis_detay = (
       f"MGM ölçümü: {mgm_yagis} mm (OM tahmini: {om_yagis} mm)"
@@ -410,6 +422,7 @@ def tarim_notu_uret(kayit, ciy_noktasi, gdd, kumulatif_gdd, delta_t, soguklama, 
 
   return (
       f"<b>Saatlik Yağış Tahmini:</b> {yagis_saat}<br>"
+      f"<b>Yarın Yağış Aralığı:</b> {yarin_yagis_saat}<br>"
       f"<b>İlaçlama:</b> {ilac}<br>"
       f"<b>Gübreleme:</b> {gubre}<br>"
       f"<b>Sulama / Buharlaşma:</b> {sulama}<br>"
@@ -506,11 +519,20 @@ def open_meteo_veri_cek(bugun_str):
     prec = daily.get("precipitation_sum", [])
     et0 = daily.get("et0_fao_evapotranspiration", [])
 
+    yarin_str = (datetime.strptime(bugun_str, "%Y-%m-%d") + timedelta(days=1)).strftime("%Y-%m-%d")
     yagis_saat_metni = yagis_saatlerini_grupla(
         hourly.get("time", []),
         hourly.get("precipitation", []),
         hourly.get("precipitation_probability", []),
         bugun_str,
+        etiket="Bugün",
+    )
+    yarin_yagis_saat_metni = yagis_saatlerini_grupla(
+        hourly.get("time", []),
+        hourly.get("precipitation", []),
+        hourly.get("precipitation_probability", []),
+        yarin_str,
+        etiket="Yarın",
     )
 
     return {
@@ -528,6 +550,7 @@ def open_meteo_veri_cek(bugun_str):
         "OM_Toprak_0cm_C": current.get("soil_temperature_0cm"),
         "OM_Toprak_6cm_C": current.get("soil_temperature_6cm"),
         "OM_Yagis_Saatleri": yagis_saat_metni,
+        "OM_Yarin_Yagis_Saatleri": yarin_yagis_saat_metni,
     }
   except Exception as e:
     print(f"Open-Meteo hatası: {e}")
@@ -537,7 +560,7 @@ def open_meteo_veri_cek(bugun_str):
         "OM_Nem": None, "OM_Ruzgar_kmh": None, "OM_Basinc_hPa": None,
         "OM_Yagis_Gunluk_mm": None, "OM_Yarin_Yagis_mm": None,
         "OM_ET0_mm": None, "OM_Toprak_0cm_C": None, "OM_Toprak_6cm_C": None,
-        "OM_Yagis_Saatleri": "",
+        "OM_Yagis_Saatleri": "", "OM_Yarin_Yagis_Saatleri": "",
     }
 
 
@@ -719,7 +742,10 @@ def gun_sonu_ozeti_olustur(ham_df, ozet_df, tarih_str):
       son_deger = alt[col].dropna()
       ozet[col] = son_deger.iloc[-1] if not son_deger.empty else None
 
-  for col in ["MGM_Hava_Durumu", "MGM_Ruzgar_Yon", "MGM_Olcum_Saati_TR", "OM_Yagis_Saatleri"]:
+  for col in [
+      "MGM_Hava_Durumu", "MGM_Ruzgar_Yon", "MGM_Olcum_Saati_TR",
+      "OM_Yagis_Saatleri", "OM_Yarin_Yagis_Saatleri",
+  ]:
     if col in alt.columns:
       son_deger = alt[col].dropna()
       ozet[col] = son_deger.iloc[-1] if not son_deger.empty else "-"
@@ -899,6 +925,8 @@ def data_json_kaydet(son_kayit, uyarilar, kalibre_tahmin, kalibre_aciklama):
       "met_sicaklik_c": son_kayit.get("MET_Anlik_C"),
       "dun_mgm_yagis_mm": son_kayit.get("Dun_MGM_Yagis_mm"),
       "yagis_saatleri": son_kayit.get("OM_Yagis_Saatleri"),
+      "yarin_yagis_saatleri": son_kayit.get("OM_Yarin_Yagis_Saatleri"),
+      "yarin_yagis_mm": son_kayit.get("OM_Yarin_Yagis_mm"),
       "don_riski": son_kayit.get("Don_Riski_Var"),
       "don_siddeti": son_kayit.get("Don_Siddeti"),
       "uyarilar": uyarilar,
@@ -963,6 +991,11 @@ def grafikleri_readme_ve_panel_guncelle(df, son_kayit, uyarilar, kisa_ozet_html,
 
   uyari_md = f"\n> **Aktif Uyarılar:** {', '.join(uyarilar)}\n" if uyarilar else ""
   kalibre_md = f"* **Kalibre Yarınki En Yüksek Tahmin:** {kalibre_tahmin} °C *({kalibre_aciklama})*\n" if kalibre_tahmin is not None else ""
+  yarin_yagis_md = (
+      f"* **Yarın Yağış Aralığı:** {son_kayit.get('OM_Yarin_Yagis_Saatleri')} ({son_kayit.get('OM_Yarin_Yagis_mm')} mm)\n"
+      if son_kayit.get("OM_Yarin_Yagis_Saatleri")
+      else ""
+  )
   readme_icerik = f"""# Konya Ereğli Günlük Hava Durumu Arşivi
 
 Sabah, öğlen ve akşam kayıtları `{EXCEL_DOSYASI}` içindeki **`Ham_Kayitlar`** sayfasına; gün sonu toplam ve ortalamaları **`Gun_Sonu`** sayfasına yazılır.
@@ -972,7 +1005,7 @@ Sabah, öğlen ve akşam kayıtları `{EXCEL_DOSYASI}` içindeki **`Ham_Kayitlar
 * **Open-Meteo:** {son_kayit.get('OM_Anlik_C')} °C
 * **MET Norway:** {son_kayit.get('MET_Anlik_C')} °C
 * **Dünkü Yağış (MGM):** {son_kayit.get('Dun_MGM_Yagis_mm')} mm
-{kalibre_md}
+{yarin_yagis_md}{kalibre_md}
 ## Grafikler
 ![Sıcaklık Karşılaştırma Grafiği]({GRAFIK_SICAKLIK})
 ![Nem ve Rüzgar Grafiği]({GRAFIK_NEM_RUZGAR})
@@ -1049,6 +1082,11 @@ def eposta_gonder(
       f"<strong>Ereğli Kalibre Tahmini (Yarın En Yüksek):</strong> {kalibre_tahmin} °C <small>({kalibre_aciklama})</small><br>"
       if kalibre_tahmin is not None else ""
   )
+  yarin_yagis_satir = (
+      f"<strong>Yarın Yağış Aralığı:</strong> {kayit.get('OM_Yarin_Yagis_Saatleri')} ({kayit.get('OM_Yarin_Yagis_mm')} mm)<br>"
+      if kayit.get("Slot") == "gun_sonu" and kayit.get("OM_Yarin_Yagis_Saatleri")
+      else ""
+  )
   ek_grafik_html = "".join(
       f'<p><strong>{etiket}</strong><br><img src="cid:pgrafik{idx}" style="max-width:100%; border:1px solid #ddd; border-radius:6px;"></p>'
       for idx, (_, etiket) in enumerate(periyodik_grafikler)
@@ -1073,6 +1111,7 @@ def eposta_gonder(
         <p>
           <strong>Hissedilen:</strong> {hissedilen if hissedilen is not None else '-'} °C<br>
           <strong>Dünkü Yağış (MGM):</strong> {kayit.get('Dun_MGM_Yagis_mm')} mm<br>
+          {yarin_yagis_satir}
           {kalibre_satir}
           {f'<strong>Trend:</strong> {trend_html}<br>' if trend_html else ''}
           {f'<strong>Tahmin Doğruluk Karnesi ({gun_sayisi} gün):</strong> MGM ±{mgm_mae} °C | OM ±{om_mae} °C{yagis_karne}' if gun_sayisi > 0 else ''}
