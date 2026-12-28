@@ -1,7 +1,11 @@
 from datetime import datetime
 import os
+import matplotlib
 import pandas as pd
 import requests
+
+matplotlib.use("Agg")  # Sunucuda (ekransız ortamda) grafik çizmek için şart
+import matplotlib.pyplot as plt
 
 HEADERS = {
     "User-Agent": (
@@ -12,8 +16,9 @@ HEADERS = {
 }
 
 EXCEL_DOSYASI = "konya_eregli_gunluk_veriler.xlsx"
+GRAFIK_DOSYASI = "sicaklik_karsilastirma.png"
+README_DOSYASI = "README.md"
 
-# Konya Ereğli koordinatları (Open-Meteo için)
 EREGLI_LAT = 37.5133
 EREGLI_LON = 34.0467
 
@@ -42,87 +47,164 @@ def temizle(deger):
 
 
 def mgm_veri_cek():
-  merkez_url = (
-      "https://servis.mgm.gov.tr/web/merkezler?il=Konya&ilce=Ere%C4%9Fli"
-  )
-  r_merkez = requests.get(merkez_url, headers=HEADERS, timeout=15)
-  r_merkez.raise_for_status()
-  merkez = r_merkez.json()[0]
-  istasyon_id = merkez.get("merkezId")
-  gunluk_istno = merkez.get("gunlukTahminIstNo")
+  try:
+    merkez_url = (
+        "https://servis.mgm.gov.tr/web/merkezler?il=Konya&ilce=Ere%C4%9Fli"
+    )
+    r_merkez = requests.get(merkez_url, headers=HEADERS, timeout=15)
+    r_merkez.raise_for_status()
+    merkez = r_merkez.json()[0]
+    istasyon_id = merkez.get("merkezId")
+    gunluk_istno = merkez.get("gunlukTahminIstNo")
 
-  r_durum = requests.get(
-      f"https://servis.mgm.gov.tr/web/sondurumlar?merkezid={istasyon_id}",
-      headers=HEADERS,
-      timeout=15,
-  )
-  r_durum.raise_for_status()
-  veri = r_durum.json()[0]
-
-  hadise_kodu = veri.get("hadiseKodu")
-
-  en_dusuk, en_yuksek = None, None
-  if gunluk_istno:
-    r_tahmin = requests.get(
-        f"https://servis.mgm.gov.tr/web/tahminler/gunluk?istno={gunluk_istno}",
+    r_durum = requests.get(
+        f"https://servis.mgm.gov.tr/web/sondurumlar?merkezid={istasyon_id}",
         headers=HEADERS,
         timeout=15,
     )
-    if r_tahmin.ok and r_tahmin.json():
-      bugun_tahmin = r_tahmin.json()[0]
-      en_dusuk = temizle(bugun_tahmin.get("enDusukGun1"))
-      en_yuksek = temizle(bugun_tahmin.get("enYuksekGun1"))
+    r_durum.raise_for_status()
+    veri = r_durum.json()[0]
+    hadise_kodu = veri.get("hadiseKodu")
 
-  return {
-      "MGM_Anlik_C": temizle(veri.get("sicaklik")),
-      "MGM_EnDusuk_C": en_dusuk,
-      "MGM_EnYuksek_C": en_yuksek,
-      "MGM_Hava_Durumu": HADISE_SOZLUK.get(hadise_kodu, hadise_kodu),
-      "MGM_Nem": temizle(veri.get("nem")),
-      "MGM_Ruzgar_kmh": temizle(veri.get("ruzgarHiz")),
-      "MGM_Basinc_hPa": temizle(veri.get("aktuelBasinc")),
-      "MGM_Yagis_24s_mm": temizle(veri.get("yagis24Saat")),
-      "MGM_Kar_cm": temizle(veri.get("karYukseklik")),
-      "MGM_Veri_Zamani": veri.get("veriZamani"),
-  }
+    en_dusuk, en_yuksek = None, None
+    yarin_dusuk, yarin_yuksek = None, None
+    if gunluk_istno:
+      r_tahmin = requests.get(
+          f"https://servis.mgm.gov.tr/web/tahminler/gunluk?istno={gunluk_istno}",
+          headers=HEADERS,
+          timeout=15,
+      )
+      if r_tahmin.ok and r_tahmin.json():
+        t = r_tahmin.json()[0]
+        en_dusuk = temizle(t.get("enDusukGun1"))
+        en_yuksek = temizle(t.get("enYuksekGun1"))
+        yarin_dusuk = temizle(t.get("enDusukGun2"))
+        yarin_yuksek = temizle(t.get("enYuksekGun2"))
+
+    return {
+        "MGM_Anlik_C": temizle(veri.get("sicaklik")),
+        "MGM_EnDusuk_C": en_dusuk,
+        "MGM_EnYuksek_C": en_yuksek,
+        "MGM_Yarin_EnDusuk_C": yarin_dusuk,
+        "MGM_Yarin_EnYuksek_C": yarin_yuksek,
+        "MGM_Hava_Durumu": HADISE_SOZLUK.get(hadise_kodu, hadise_kodu),
+        "MGM_Nem": temizle(veri.get("nem")),
+        "MGM_Ruzgar_kmh": temizle(veri.get("ruzgarHiz")),
+        "MGM_Basinc_hPa": temizle(veri.get("aktuelBasinc")),
+        "MGM_Yagis_24s_mm": temizle(veri.get("yagis24Saat")),
+        "MGM_Kar_cm": temizle(veri.get("karYukseklik")),
+        "MGM_Veri_Zamani": veri.get("veriZamani"),
+    }
+  except Exception as e:
+    print(f"MGM verisi çekilirken hata oluştu: {e}")
+    return {
+        "MGM_Anlik_C": None,
+        "MGM_EnDusuk_C": None,
+        "MGM_EnYuksek_C": None,
+        "MGM_Yarin_EnDusuk_C": None,
+        "MGM_Yarin_EnYuksek_C": None,
+        "MGM_Hava_Durumu": f"Hata: {e}",
+        "MGM_Nem": None,
+        "MGM_Ruzgar_kmh": None,
+        "MGM_Basinc_hPa": None,
+        "MGM_Yagis_24s_mm": None,
+        "MGM_Kar_cm": None,
+        "MGM_Veri_Zamani": None,
+    }
 
 
 def open_meteo_veri_cek():
-  url = (
-      f"https://api.open-meteo.com/v1/forecast"
-      f"?latitude={EREGLI_LAT}&longitude={EREGLI_LON}"
-      f"&current=temperature_2m,relative_humidity_2m,wind_speed_10m,surface_pressure,precipitation"
-      f"&daily=temperature_2m_max,temperature_2m_min,precipitation_sum"
-      f"&timezone=Europe%2FIstanbul"
+  try:
+    url = (
+        f"https://api.open-meteo.com/v1/forecast"
+        f"?latitude={EREGLI_LAT}&longitude={EREGLI_LON}"
+        f"&current=temperature_2m,relative_humidity_2m,wind_speed_10m,surface_pressure,precipitation"
+        f"&daily=temperature_2m_max,temperature_2m_min,precipitation_sum"
+        f"&forecast_days=2"
+        f"&timezone=Europe%2FIstanbul"
+    )
+    r = requests.get(url, timeout=15)
+    r.raise_for_status()
+    data = r.json()
+
+    current = data.get("current", {})
+    daily = data.get("daily", {})
+
+    tmin = daily.get("temperature_2m_min", [])
+    tmax = daily.get("temperature_2m_max", [])
+    prec = daily.get("precipitation_sum", [])
+
+    return {
+        "OM_Anlik_C": current.get("temperature_2m"),
+        "OM_EnDusuk_C": tmin[0] if len(tmin) > 0 else None,
+        "OM_EnYuksek_C": tmax[0] if len(tmax) > 0 else None,
+        "OM_Yarin_EnDusuk_C": tmin[1] if len(tmin) > 1 else None,
+        "OM_Yarin_EnYuksek_C": tmax[1] if len(tmax) > 1 else None,
+        "OM_Nem": current.get("relative_humidity_2m"),
+        "OM_Ruzgar_kmh": current.get("wind_speed_10m"),
+        "OM_Basinc_hPa": current.get("surface_pressure"),
+        "OM_Yagis_Gunluk_mm": prec[0] if len(prec) > 0 else None,
+    }
+  except Exception as e:
+    print(f"Open-Meteo verisi çekilirken hata oluştu: {e}")
+    return {
+        "OM_Anlik_C": None,
+        "OM_EnDusuk_C": None,
+        "OM_EnYuksek_C": None,
+        "OM_Yarin_EnDusuk_C": None,
+        "OM_Yarin_EnYuksek_C": None,
+        "OM_Nem": None,
+        "OM_Ruzgar_kmh": None,
+        "OM_Basinc_hPa": None,
+        "OM_Yagis_Gunluk_mm": None,
+    }
+
+
+def grafik_ve_readme_guncelle(df, son_kayit):
+  # Sıcaklık karşılaştırma grafiği çiz
+  son_30 = df.tail(30).copy()
+  plt.figure(figsize=(10, 5))
+  plt.plot(
+      son_30["Tarih"],
+      son_30["MGM_Anlik_C"],
+      marker="o",
+      label="MGM (°C)",
+      color="#1f77b4",
   )
-  r = requests.get(url, timeout=15)
-  r.raise_for_status()
-  data = r.json()
+  plt.plot(
+      son_30["Tarih"],
+      son_30["OM_Anlik_C"],
+      marker="s",
+      label="Open-Meteo (°C)",
+      color="#ff7f0e",
+  )
+  plt.title("Konya Ereğli - Günlük Anlık Sıcaklık Karşılaştırması (Son 30 Gün)")
+  plt.xlabel("Tarih")
+  plt.ylabel("Sıcaklık (°C)")
+  plt.xticks(rotation=45, ha="right")
+  plt.grid(True, linestyle="--", alpha=0.5)
+  plt.legend()
+  plt.tight_layout()
+  plt.savefig(GRAFIK_DOSYASI, dpi=150)
+  plt.close()
 
-  current = data.get("current", {})
-  daily = data.get("daily", {})
+  # README.md dosyasını güncel özet ve grafikle yenile
+  readme_icerik = f"""# Konya Ereğli Günlük Hava Durumu Arşivi
 
-  return {
-      "OM_Anlik_C": current.get("temperature_2m"),
-      "OM_EnDusuk_C": (
-          daily.get("temperature_2m_min", [None])[0]
-          if daily.get("temperature_2m_min")
-          else None
-      ),
-      "OM_EnYuksek_C": (
-          daily.get("temperature_2m_max", [None])[0]
-          if daily.get("temperature_2m_max")
-          else None
-      ),
-      "OM_Nem": current.get("relative_humidity_2m"),
-      "OM_Ruzgar_kmh": current.get("wind_speed_10m"),
-      "OM_Basinc_hPa": current.get("surface_pressure"),
-      "OM_Yagis_Gunluk_mm": (
-          daily.get("precipitation_sum", [None])[0]
-          if daily.get("precipitation_sum")
-          else None
-      ),
-  }
+Bu depo, her gün otomatik olarak **MGM** ve **Open-Meteo** üzerinden Konya Ereğli verilerini çeker, karşılaştırır ve Excel dosyasında arşivler.
+
+## Son Güncelleme ({son_kayit['Tarih']} {son_kayit['Saat']})
+* **MGM Anlık:** {son_kayit['MGM_Anlik_C']} °C ({son_kayit['MGM_Hava_Durumu']})
+* **Open-Meteo Anlık:** {son_kayit['OM_Anlik_C']} °C
+* **Sıcaklık Farkı (MGM - OM):** {son_kayit['Sicaklik_Farki_C']} °C
+* **Nem:** MGM %{son_kayit['MGM_Nem']} | Open-Meteo %{son_kayit['OM_Nem']}
+* **Yarınki En Yüksek Tahmin:** MGM {son_kayit['MGM_Yarin_EnYuksek_C']} °C | Open-Meteo {son_kayit['OM_Yarin_EnYuksek_C']} °C
+
+## Sıcaklık Karşılaştırma Grafiği
+![Sıcaklık Karşılaştırma Grafiği]({GRAFIK_DOSYASI})
+"""
+  with open(README_DOSYASI, "w", encoding="utf-8") as f:
+    f.write(readme_icerik)
 
 
 def excele_ekle(yeni_kayit):
@@ -132,13 +214,14 @@ def excele_ekle(yeni_kayit):
     mevcut_df = pd.read_excel(EXCEL_DOSYASI)
     if yeni_kayit["Tarih"] in mevcut_df["Tarih"].astype(str).values:
       print(f"Bugünün ({yeni_kayit['Tarih']}) verisi zaten kayıtlı.")
-      return
+      return mevcut_df
     birlesik_df = pd.concat([mevcut_df, yeni_df], ignore_index=True)
   else:
     birlesik_df = yeni_df
 
   birlesik_df.to_excel(EXCEL_DOSYASI, index=False)
   print(f"Veri eklendi: {EXCEL_DOSYASI}")
+  return birlesik_df
 
 
 if __name__ == "__main__":
@@ -146,7 +229,6 @@ if __name__ == "__main__":
   mgm = mgm_veri_cek()
   om = open_meteo_veri_cek()
 
-  # MGM ve Open-Meteo anlık sıcaklık farkını hesapla
   fark = None
   if mgm["MGM_Anlik_C"] is not None and om["OM_Anlik_C"] is not None:
     fark = round(mgm["MGM_Anlik_C"] - om["OM_Anlik_C"], 2)
@@ -158,4 +240,5 @@ if __name__ == "__main__":
       **mgm,
       **om,
   }
-  excele_ekle(kayit)
+  df = excele_ekle(kayit)
+  grafik_ve_readme_guncelle(df, kayit)
