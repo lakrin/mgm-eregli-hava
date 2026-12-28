@@ -34,6 +34,6 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add konya_eregli_gunluk_veriler.xlsx sicaklik_karsilastirma.png README.md index.html
-          git commit -m "Gunluk 3 kaynakli veri, grafik ve web paneli guncellendi" || echo "Yeni veri yok"
+          git add konya_eregli_gunluk_veriler.xlsx sicaklik_karsilastirma.png nem_ruzgar_karsilastirma.png README.md index.html
+          git commit -m "Gunluk 3 kaynakli veri, grafikler ve analiz guncellendi" || echo "Yeni veri yok"
           git push
