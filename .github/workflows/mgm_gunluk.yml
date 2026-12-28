@@ -1,39 +1,47 @@
-name: MGM Eregli Gunluk Veri Cekme
+name: Eregli Hava 4 Slot Takip
 
 on:
   schedule:
-    - cron: '0 9 * * *'
+    - cron: "0 4 * * *"    # 07:00 TSİ (sabah)
+    - cron: "0 10 * * *"   # 13:00 TSİ (oglen)
+    - cron: "0 17 * * *"   # 20:00 TSİ (aksam)
+    - cron: "45 20 * * *"  # 23:45 TSİ (gun_sonu - yeniden API çekmeden özetler)
   workflow_dispatch:
+    inputs:
+      slot:
+        description: "Calistirilacak slot (sabah, oglen, aksam, gun_sonu)"
+        required: false
+        default: "sabah"
 
 permissions:
   contents: write
 
 jobs:
-  veri-cek:
+  run:
     runs-on: ubuntu-latest
     steps:
-      - name: Depoyu indir
+      - name: Repoyu indir
         uses: actions/checkout@v4
 
       - name: Python kur
         uses: actions/setup-python@v5
         with:
-          python-version: '3.12'
+          python-version: "3.11"
 
-      - name: Kutuphaneleri yukle
+      - name: Kutuphaneleri kur
         run: pip install requests pandas openpyxl matplotlib
 
-      - name: Scripti calistir (Turkiye saatiyle)
+      - name: Slot belirle ve calistir
         env:
-          TZ: Europe/Istanbul
           GMAIL_USER: ${{ secrets.GMAIL_USER }}
           GMAIL_PASS: ${{ secrets.GMAIL_PASS }}
+          RUN_SLOT: ${{ inputs.slot || (github.event.schedule == '0 4 * * *' && 'sabah' || github.event.schedule == '0 10 * * *' && 'oglen' || github.event.schedule == '0 17 * * *' && 'aksam' || 'gun_sonu') }}
         run: python eregli.py
 
-      - name: Guncel dosyalari kaydet
+      - name: Degisiklikleri kaydet
         run: |
           git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add konya_eregli_gunluk_veriler.xlsx don_riski_arsivi.xlsx sicaklik_karsilastirma.png nem_ruzgar_karsilastirma.png kaynak_sapma_grafigi.png README.md index.html
-          git commit -m "Gunluk 3 kaynakli veri, grafikler ve don arsivi guncellendi" || echo "Yeni veri yok"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git diff --staged --quiet || git commit -m "Otomatik guncelleme (${RUN_SLOT})"
           git push
