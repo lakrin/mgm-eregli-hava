@@ -222,13 +222,13 @@ def tarim_notu_uret(kayit, ciy_noktasi, gdd, kumulatif_gdd=0.0):
   else:
     gubre = "Hava koşulları normal; bitkinin gelişim dönemine göre uygulanabilir."
 
-  # Sulama İhtiyacı
+  # Sulama / Buharlaşma İhtiyacı
   if yagis >= 3 or (yagisli and nem >= 75):
-    sulama = "Toprak nemi yeterli, bugün sulamaya gerek yok."
+    sulama = "Yağış desteği var; genel olarak sulama ertelenebilir (toprak nemi ve bitkiye göre kontrol edin)."
   elif ruzgar >= 20 and nem < 50:
-    sulama = "Rüzgar ve düşük nem nedeniyle buharlaşma yüksek; sulama planlanabilir."
+    sulama = "Rüzgar ve düşük nem nedeniyle buharlaşma eğilimi yüksek; nem kaybı artabilir."
   else:
-    sulama = "Buharlaşma normal seviyede; toprak nemi kontrol edilerek sulanabilir."
+    sulama = "Buharlaşma normal seviyede; sulama kararı toprak nemi ve bitkinin dönemine göre verilebilir."
 
   # Çiy noktası yorumu
   if ciy_noktasi is not None and sicaklik is not None:
