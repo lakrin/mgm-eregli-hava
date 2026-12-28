@@ -4,6 +4,7 @@ from email.mime.application import MIMEApplication
 from email.mime.image import MIMEImage
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
+import math
 import os
 import smtplib
 import matplotlib
@@ -28,8 +29,10 @@ HEADERS_MET = {
 }
 
 EXCEL_DOSYASI = "konya_eregli_gunluk_veriler.xlsx"
+DON_ARSIV_DOSYASI = "don_riski_arsivi.xlsx"
 GRAFIK_SICAKLIK = "sicaklik_karsilastirma.png"
 GRAFIK_NEM_RUZGAR = "nem_ruzgar_karsilastirma.png"
+GRAFIK_SAPMA = "kaynak_sapma_grafigi.png"
 README_DOSYASI = "README.md"
 HTML_PANEL_DOSYASI = "index.html"
 
@@ -61,7 +64,6 @@ def temizle(deger):
 
 
 def hissedilen_sicaklik(sicaklik, ruzgar_kmh):
-  """Basit rüzgar soğuğu (wind chill) veya anlık değer hesabı."""
   if sicaklik is None or ruzgar_kmh is None:
     return None
   if sicaklik <= 10 and ruzgar_kmh > 4.8:
@@ -70,8 +72,24 @@ def hissedilen_sicaklik(sicaklik, ruzgar_kmh):
   return round(sicaklik, 1)
 
 
+def ciy_noktasi_hesapla(sicaklik, nem):
+  """Magnus formülü ile çiy noktası (°C) hesaplar."""
+  if sicaklik is None or nem is None or nem <= 0:
+    return None
+  a, b = 17.27, 237.7
+  alpha = ((a * sicaklik) / (b + sicaklik)) + math.log(nem / 100.0)
+  return round((b * alpha) / (a - alpha), 1)
+
+
+def gdd_hesapla(t_min, t_max, baz=10.0):
+  """Büyüme Derece Günleri (GDD) - varsayılan baz sıcaklık 10°C."""
+  if t_min is None or t_max is None:
+    return 0.0
+  ort = (t_min + t_max) / 2.0
+  return round(max(0.0, ort - baz), 1)
+
+
 def kiyafet_tavsiyesi_uret(kayit):
-  """Yarınki en düşük ve en yüksek sıcaklığa göre Sabah / Öğlen / Akşam önerisi."""
   t_min = kayit.get("MGM_Yarin_EnDusuk_C")
   if t_min is None:
     t_min = kayit.get("OM_Yarin_EnDusuk_C")
@@ -102,8 +120,7 @@ def kiyafet_tavsiyesi_uret(kayit):
   )
 
 
-def tarim_notu_uret(kayit):
-  """Bugünkü veriye göre ilaçlama ve gübreleme uygunluk yorumu."""
+def tarim_notu_uret(kayit, ciy_noktasi, gdd):
   sicaklik = kayit.get("MGM_Anlik_C") or kayit.get("OM_Anlik_C")
   ruzgar = kayit.get("MGM_Ruzgar_kmh") or kayit.get("OM_Ruzgar_kmh") or 0
   nem = kayit.get("MGM_Nem") or kayit.get("OM_Nem") or 0
@@ -111,9 +128,9 @@ def tarim_notu_uret(kayit):
   hava = str(kayit.get("MGM_Hava_Durumu") or "").lower()
   yagisli = ("yağmur" in hava) or ("kar" in hava) or ("sağanak" in hava) or (yagis > 0.5)
 
-  # İlaçlama değerlendirmesi
+  # İlaçlama
   if sicaklik is not None and sicaklik < 5:
-    ilac = "Uygun değil (sıcaklık düşük/don riski, bitki strese girebilir)."
+    ilac = "Uygun değil (sıcaklık düşük/don riski)."
   elif yagisli:
     ilac = "Uygun değil (yağış ilacı yıkayabilir)."
   elif ruzgar >= 15:
@@ -121,7 +138,7 @@ def tarim_notu_uret(kayit):
   else:
     ilac = "Uygun (rüzgar sakin, yağış yok; günün en ılıman saatinde uygulanabilir)."
 
-  # Gübreleme değerlendirmesi
+  # Gübreleme
   if sicaklik is not None and sicaklik <= 2:
     gubre = "Toprak/yaprak gübrelemesi için soğuk; don geçene kadar ertelemek daha sağlıklı."
   elif yagisli and yagis < 10:
@@ -131,7 +148,21 @@ def tarim_notu_uret(kayit):
   else:
     gubre = "Hava koşulları normal; bitkinin gelişim dönemine göre uygulanabilir."
 
-  return f"<b>İlaçlama:</b> {ilac}<br><b>Gübreleme:</b> {gubre}"
+  # Sulama İhtiyacı
+  if yagis >= 3 or (yagisli and nem >= 75):
+    sulama = "Toprak nemi yeterli, bugün sulamaya gerek yok."
+  elif ruzgar >= 20 and nem < 50:
+    sulama = "Rüzgar ve düşük nem nedeniyle buharlaşma yüksek; sulama planlanabilir."
+  else:
+    sulama = "Buharlaşma normal seviyede; toprak nemi kontrol edilerek sulanabilir."
+
+  ciy_metni = f"{ciy_noktasi} °C" if ciy_noktasi is not None else "-"
+  return (
+      f"<b>İlaçlama:</b> {ilac}<br>"
+      f"<b>Gübreleme:</b> {gubre}<br>"
+      f"<b>Sulama:</b> {sulama}<br>"
+      f"<b>Çiy Noktası:</b> {ciy_metni} | <b>GDD (Baz 10°C):</b> {gdd}"
+  )
 
 
 def mgm_veri_cek():
@@ -277,16 +308,19 @@ def met_norway_veri_cek():
 
 def uyarilari_tespit_et(kayit):
   uyarilar = []
-  sicakliklar = [
-      kayit.get("MGM_Anlik_C"),
-      kayit.get("MGM_EnDusuk_C"),
-      kayit.get("MGM_Yarin_EnDusuk_C"),
-      kayit.get("OM_EnDusuk_C"),
-      kayit.get("OM_Yarin_EnDusuk_C"),
-  ]
-  gecerli_sic = [s for s in sicakliklar if isinstance(s, (int, float))]
-  if gecerli_sic and min(gecerli_sic) <= 0:
-    uyarilar.append("DON RİSKİ")
+  don_bu_gece = any(
+      isinstance(x, (int, float)) and x <= 0
+      for x in [kayit.get("MGM_Anlik_C"), kayit.get("MGM_EnDusuk_C"), kayit.get("OM_EnDusuk_C")]
+  )
+  don_yarin = any(
+      isinstance(x, (int, float)) and x <= 0
+      for x in [kayit.get("MGM_Yarin_EnDusuk_C"), kayit.get("OM_Yarin_EnDusuk_C")]
+  )
+
+  if don_bu_gece:
+    uyarilar.append("DON RİSKİ (Bu Gece)")
+  if don_yarin:
+    uyarilar.append("DON RİSKİ (Yarın)")
 
   ruzgarlar = [
       kayit.get("MGM_Ruzgar_kmh"),
@@ -303,10 +337,67 @@ def uyarilari_tespit_et(kayit):
   elif "yağmur" in hava or "sağanak" in hava:
     uyarilar.append("YAĞIŞ")
 
-  return uyarilar
+  return uyarilar, (don_bu_gece or don_yarin), don_bu_gece, don_yarin
 
 
-def trend_bilgisi_hesapla(df, son_kayit):
+def don_arsivine_ekle(kayit, don_bu_gece, don_yarin):
+  """Don riski olan günleri gelecekteki çalışmalar için ayrı Excel dosyasına kaydeder."""
+  if not (don_bu_gece or don_yarin):
+    return
+
+  en_dusukler = [
+      x for x in [
+          kayit.get("MGM_EnDusuk_C"),
+          kayit.get("OM_EnDusuk_C"),
+          kayit.get("MGM_Yarin_EnDusuk_C"),
+          kayit.get("OM_Yarin_EnDusuk_C"),
+      ]
+      if isinstance(x, (int, float))
+  ]
+  zaman_etiket = (
+      "Bu Gece ve Yarın" if (don_bu_gece and don_yarin)
+      else ("Bu Gece" if don_bu_gece else "Yarın")
+  )
+  yeni_satir = {
+      "Tarih": kayit["Tarih"],
+      "Don_Donemi": zaman_etiket,
+      "MGM_Anlik_C": kayit.get("MGM_Anlik_C"),
+      "Beklenen_Min_C": min(en_dusukler) if en_dusukler else None,
+      "MGM_Hava_Durumu": kayit.get("MGM_Hava_Durumu"),
+      "MGM_Nem": kayit.get("MGM_Nem"),
+  }
+  yeni_df = pd.DataFrame([yeni_satir])
+
+  if os.path.exists(DON_ARSIV_DOSYASI):
+    mevcut = pd.read_excel(DON_ARSIV_DOSYASI)
+    if kayit["Tarih"] in mevcut["Tarih"].astype(str).values:
+      return
+    birlesik = pd.concat([mevcut, yeni_df], ignore_index=True)
+  else:
+    birlesik = yeni_df
+
+  birlesik.to_excel(DON_ARSIV_DOSYASI, index=False)
+
+
+def tarihte_bugun_getir(df, simdi):
+  """E-postayı şişirmemek için sadece 1 yıl önce bugün hava durumunun nasıl olduğunu getirir."""
+  gecen_yil_tarih = f"{simdi.year - 1}-{simdi.strftime('%m-%d')}"
+  gecmis = df[df["Tarih"].astype(str) == gecen_yil_tarih]
+  if gecmis.empty:
+    return ""
+
+  row = gecmis.iloc[0]
+  sic = row.get("MGM_Anlik_C", "-")
+  hava = row.get("MGM_Hava_Durumu", "-")
+  don_notu = (
+      " (<b>Don riski vardı</b>)" if row.get("Don_Riski_Var") == "Evet" else ""
+  )
+  return (
+      f"<b>1 yıl önce bugün ({gecen_yil_tarih}):</b> {sic} °C, {hava}{don_notu}"
+  )
+
+
+def trend_ve_rekor_hesapla(df, son_kayit):
   son_30 = df.tail(30)
   parcalar = []
   if len(df) >= 2 and "MGM_Anlik_C" in df.columns:
@@ -322,37 +413,33 @@ def trend_bilgisi_hesapla(df, son_kayit):
     parcalar.append(
         f"Son 30 gün: en soğuk öğlen <b>{en_soguk} °C</b>, en sıcak <b>{en_sicak} °C</b>."
     )
+  if len(df) >= 5 and "MGM_Anlik_C" in df.columns and son_kayit.get("MGM_Anlik_C") is not None:
+    if float(son_kayit["MGM_Anlik_C"]) <= float(df["MGM_Anlik_C"].min()):
+      parcalar.append("<b>Bugün arşivdeki en soğuk öğlen ölçümü kaydedildi!</b>")
+    elif float(son_kayit["MGM_Anlik_C"]) >= float(df["MGM_Anlik_C"].max()):
+      parcalar.append("<b>Bugün arşivdeki en sıcak öğlen ölçümü kaydedildi!</b>")
   return " ".join(parcalar)
 
 
 def dogruluk_karnesi_hesapla(df):
   if len(df) < 2:
     return None, None, 0
-
   df_sirali = df.sort_values("Tarih").reset_index(drop=True)
   mgm_hatalar, om_hatalar = [], []
-
   for i in range(1, len(df_sirali)):
-    onceki = df_sirali.iloc[i - 1]
-    bugun = df_sirali.iloc[i]
+    onceki, bugun = df_sirali.iloc[i - 1], df_sirali.iloc[i]
     if (pd.to_datetime(bugun["Tarih"]) - pd.to_datetime(onceki["Tarih"])).days != 1:
       continue
-
     if pd.notna(onceki.get("MGM_Yarin_EnYuksek_C")) and pd.notna(bugun.get("MGM_EnYuksek_C")):
-      mgm_hatalar.append(
-          abs(float(onceki["MGM_Yarin_EnYuksek_C"]) - float(bugun["MGM_EnYuksek_C"]))
-      )
+      mgm_hatalar.append(abs(float(onceki["MGM_Yarin_EnYuksek_C"]) - float(bugun["MGM_EnYuksek_C"])))
     if pd.notna(onceki.get("OM_Yarin_EnYuksek_C")) and pd.notna(bugun.get("OM_EnYuksek_C")):
-      om_hatalar.append(
-          abs(float(onceki["OM_Yarin_EnYuksek_C"]) - float(bugun["OM_EnYuksek_C"]))
-      )
-
+      om_hatalar.append(abs(float(onceki["OM_Yarin_EnYuksek_C"]) - float(bugun["OM_EnYuksek_C"])))
   mgm_mae = round(sum(mgm_hatalar) / len(mgm_hatalar), 2) if mgm_hatalar else None
   om_mae = round(sum(om_hatalar) / len(om_hatalar), 2) if om_hatalar else None
   return mgm_mae, om_mae, max(len(mgm_hatalar), len(om_hatalar))
 
 
-def grafik_ve_panel_guncelle(df, son_kayit, uyarilar, mgm_mae, om_mae, gun_sayisi):
+def grafikleri_ve_readme_guncelle(df, son_kayit, uyarilar):
   son_30 = df.tail(30).copy()
 
   # 1. Sıcaklık grafiği
@@ -378,26 +465,38 @@ def grafik_ve_panel_guncelle(df, son_kayit, uyarilar, mgm_mae, om_mae, gun_sayis
   ax1.set_xlabel("Tarih")
   ax1.set_ylabel("Nem (%)", color="#17becf")
   if "MGM_Nem" in son_30.columns:
-    ax1.plot(son_30["Tarih"], son_30["MGM_Nem"], marker="o", color="#17becf", label="MGM Nem (%)")
+    ax1.plot(son_30["Tarih"], son_30["MGM_Nem"], marker="o", color="#17becf")
   ax1.tick_params(axis="y", labelcolor="#17becf")
   plt.xticks(rotation=45, ha="right")
-
   ax2 = ax1.twinx()
   ax2.set_ylabel("Rüzgar Hızı (km/s)", color="#9467bd")
   if "MGM_Ruzgar_kmh" in son_30.columns:
-    ax2.plot(son_30["Tarih"], son_30["MGM_Ruzgar_kmh"], marker="s", linestyle="--", color="#9467bd", label="MGM Rüzgar (km/s)")
+    ax2.plot(son_30["Tarih"], son_30["MGM_Ruzgar_kmh"], marker="s", linestyle="--", color="#9467bd")
   ax2.tick_params(axis="y", labelcolor="#9467bd")
-
   plt.title("Konya Ereğli - Nem (%) ve Rüzgar Hızı (km/s) (Son 30 Gün)")
   fig.tight_layout()
   plt.savefig(GRAFIK_NEM_RUZGAR, dpi=150)
   plt.close()
 
-  # 3. README.md
+  # 3. Kaynaklar arası sapma grafiği (MGM - Open-Meteo)
+  plt.figure(figsize=(10, 4))
+  if "Sicaklik_Farki_C" in son_30.columns and son_30["Sicaklik_Farki_C"].notna().any():
+    renkler = ["#d9534f" if x > 0 else "#1f77b4" for x in son_30["Sicaklik_Farki_C"].fillna(0)]
+    plt.bar(son_30["Tarih"], son_30["Sicaklik_Farki_C"].fillna(0), color=renkler)
+    plt.axhline(0, color="#333", linewidth=0.8)
+  plt.title("Kaynaklar Arası Sapma (MGM - Open-Meteo, °C)")
+  plt.xlabel("Tarih")
+  plt.ylabel("Fark (°C)")
+  plt.xticks(rotation=45, ha="right")
+  plt.grid(True, axis="y", linestyle="--", alpha=0.5)
+  plt.tight_layout()
+  plt.savefig(GRAFIK_SAPMA, dpi=150)
+  plt.close()
+
   uyari_md = f"\n> **Aktif Uyarılar:** {', '.join(uyarilar)}\n" if uyarilar else ""
   readme_icerik = f"""# Konya Ereğli Günlük Hava Durumu Arşivi
 
-Bu depo, her gün otomatik olarak **MGM**, **Open-Meteo** ve **MET Norway** üzerinden Konya Ereğli verilerini çeker, karşılaştırır ve Excel dosyasında arşivler.
+Bu depo, her gün otomatik olarak **MGM**, **Open-Meteo** ve **MET Norway** üzerinden Konya Ereğli verilerini çeker, karşılaştırır ve Excel dosyasında arşivler. Don riski tespit edilen günler ayrıca `{DON_ARSIV_DOSYASI}` dosyasına kaydedilir.
 {uyari_md}
 ## Son Güncelleme ({son_kayit['Tarih']} {son_kayit['Saat']})
 * **MGM Anlık:** {son_kayit['MGM_Anlik_C']} °C ({son_kayit['MGM_Hava_Durumu']})
@@ -408,16 +507,19 @@ Bu depo, her gün otomatik olarak **MGM**, **Open-Meteo** ve **MET Norway** üze
 ## Grafikler
 ![Sıcaklık Karşılaştırma Grafiği]({GRAFIK_SICAKLIK})
 ![Nem ve Rüzgar Grafiği]({GRAFIK_NEM_RUZGAR})
+![Sapma Grafiği]({GRAFIK_SAPMA})
 """
   with open(README_DOSYASI, "w", encoding="utf-8") as f:
     f.write(readme_icerik)
 
 
-def eposta_gonder(kayit, uyarilar, mgm_mae, om_mae, gun_sayisi, trend_html, kiyafet_html, tarim_html, hissedilen):
+def eposta_gonder(
+    kayit, uyarilar, mgm_mae, om_mae, gun_sayisi,
+    trend_html, kiyafet_html, tarim_html, hissedilen, tarihte_bugun_html
+):
   gmail_user = os.environ.get("GMAIL_USER")
   gmail_pass = os.environ.get("GMAIL_PASS")
   if not gmail_user or not gmail_pass:
-    print("GMAIL_USER veya GMAIL_PASS tanımlı değil, e-posta atlandı.")
     return
 
   uyari_onek = f"[DİKKAT: {', '.join(uyarilar)}] " if uyarilar else ""
@@ -425,6 +527,12 @@ def eposta_gonder(kayit, uyarilar, mgm_mae, om_mae, gun_sayisi, trend_html, kiya
   msg["From"] = gmail_user
   msg["To"] = gmail_user
   msg["Subject"] = f"{uyari_onek}Ereğli Hava Durumu Özeti ({kayit['Tarih']})"
+
+  tarih_kutusu = (
+      f'<div style="background:#fff8e6; padding:12px; border-left:4px solid #f0ad4e; margin:12px 0; max-width:550px;">'
+      f'<h3 style="margin-top:0;">Tarihte Bugün</h3>{tarihte_bugun_html}</div>'
+      if tarihte_bugun_html else ""
+  )
 
   html = f"""
     <html>
@@ -458,6 +566,8 @@ def eposta_gonder(kayit, uyarilar, mgm_mae, om_mae, gun_sayisi, trend_html, kiya
           {f'<strong>Tahmin Doğruluk Karnesi ({gun_sayisi} gün):</strong> MGM ±{mgm_mae} °C | OM ±{om_mae} °C' if gun_sayisi > 0 else ''}
         </p>
 
+        {tarih_kutusu}
+
         <div style="background:#f8fafc; padding:12px; border-left:4px solid #1f77b4; margin:12px 0; max-width:550px;">
           <h3 style="margin-top:0;">Yarın İçin Kıyafet Tavsiyesi</h3>
           {kiyafet_html}
@@ -470,12 +580,13 @@ def eposta_gonder(kayit, uyarilar, mgm_mae, om_mae, gun_sayisi, trend_html, kiya
 
         <p><img src="cid:grafik1" style="max-width:100%; border:1px solid #ddd; border-radius:6px;"></p>
         <p><img src="cid:grafik2" style="max-width:100%; border:1px solid #ddd; border-radius:6px;"></p>
+        <p><img src="cid:grafik3" style="max-width:100%; border:1px solid #ddd; border-radius:6px;"></p>
       </body>
     </html>
     """
   msg.attach(MIMEText(html, "html", "utf-8"))
 
-  for cid, dosya in [("grafik1", GRAFIK_SICAKLIK), ("grafik2", GRAFIK_NEM_RUZGAR)]:
+  for cid, dosya in [("grafik1", GRAFIK_SICAKLIK), ("grafik2", GRAFIK_NEM_RUZGAR), ("grafik3", GRAFIK_SAPMA)]:
     if os.path.exists(dosya):
       with open(dosya, "rb") as img:
         mime_img = MIMEImage(img.read())
@@ -487,17 +598,14 @@ def eposta_gonder(kayit, uyarilar, mgm_mae, om_mae, gun_sayisi, trend_html, kiya
     with smtplib.SMTP_SSL("smtp.gmail.com", 465) as server:
       server.login(gmail_user, gmail_pass)
       server.sendmail(gmail_user, gmail_user, msg.as_string())
-    print("HTML özet e-postası gönderildi.")
   except Exception as e:
     print(f"E-posta hatası: {e}")
 
 
 def aylik_ozet_gonder_gerekirse(df, simdi):
-  """Ayın son günü çalışırsa Excel yedeğini de ekleyerek aylık rapor maili gönderir."""
   son_gun = calendar.monthrange(simdi.year, simdi.month)[1]
   if simdi.day != son_gun:
     return
-
   gmail_user = os.environ.get("GMAIL_USER")
   gmail_pass = os.environ.get("GMAIL_PASS")
   if not gmail_user or not gmail_pass:
@@ -508,36 +616,32 @@ def aylik_ozet_gonder_gerekirse(df, simdi):
   if ay_df.empty:
     return
 
-  en_soguk = ay_df["MGM_Anlik_C"].min()
-  en_sicak = ay_df["MGM_Anlik_C"].max()
-  ort_fark = ay_df["Sicaklik_Farki_C"].mean()
-
   msg = MIMEMultipart()
   msg["From"] = gmail_user
   msg["To"] = gmail_user
-  msg["Subject"] = f"Ereğli Aylık Hava Durumu Raporu ve Excel Yedeği ({ay_etiket})"
+  msg["Subject"] = f"Ereğli Aylık Hava Durumu Raporu ve Yedekler ({ay_etiket})"
   icerik = f"""Konya Ereğli Aylık Özet Raporu ({ay_etiket})
 
 Kayıtlı Gün Sayısı: {len(ay_df)}
-En Soğuk Öğlen Ölçümü (MGM): {en_soguk} °C
-En Sıcak Öğlen Ölçümü (MGM): {en_sicak} °C
-Ortalama MGM - Open-Meteo Farkı: {round(ort_fark, 2) if pd.notna(ort_fark) else '-'} °C
+En Soğuk Öğlen Ölçümü (MGM): {ay_df["MGM_Anlik_C"].min()} °C
+En Sıcak Öğlen Ölçümü (MGM): {ay_df["MGM_Anlik_C"].max()} °C
+Ortalama MGM - Open-Meteo Farkı: {round(ay_df["Sicaklik_Farki_C"].mean(), 2) if ay_df["Sicaklik_Farki_C"].notna().any() else '-'} °C
 
-Güncel Excel arşivinizin tam yedeği bu e-postaya eklenmiştir.
+Güncel Excel arşivinizin ve (varsa) don riski arşivinizin yedeği bu e-postaya eklenmiştir.
 """
   msg.attach(MIMEText(icerik, "plain", "utf-8"))
 
-  if os.path.exists(EXCEL_DOSYASI):
-    with open(EXCEL_DOSYASI, "rb") as f:
-      ek = MIMEApplication(f.read(), Name=EXCEL_DOSYASI)
-      ek["Content-Disposition"] = f'attachment; filename="{EXCEL_DOSYASI}"'
-      msg.attach(ek)
+  for dosya in [EXCEL_DOSYASI, DON_ARSIV_DOSYASI]:
+    if os.path.exists(dosya):
+      with open(dosya, "rb") as f:
+        ek = MIMEApplication(f.read(), Name=dosya)
+        ek["Content-Disposition"] = f'attachment; filename="{dosya}"'
+        msg.attach(ek)
 
   try:
     with smtplib.SMTP_SSL("smtp.gmail.com", 465) as server:
       server.login(gmail_user, gmail_pass)
       server.sendmail(gmail_user, gmail_user, msg.as_string())
-    print("Aylık özet ve Excel yedeği gönderildi.")
   except Exception as e:
     print(f"Aylık e-posta hatası: {e}")
 
@@ -551,7 +655,6 @@ def excele_ekle(yeni_kayit):
     birlesik_df = pd.concat([mevcut_df, yeni_df], ignore_index=True)
   else:
     birlesik_df = yeni_df
-
   birlesik_df.to_excel(EXCEL_DOSYASI, index=False)
   return birlesik_df
 
@@ -574,20 +677,33 @@ if __name__ == "__main__":
       **om,
       **met,
   }
+  uyarilar, don_var, don_bu_gece, don_yarin = uyarilari_tespit_et(kayit)
+  kayit["Don_Riski_Var"] = "Evet" if don_var else "Hayır"
+
   df = excele_ekle(kayit)
-  uyarilar = uyarilari_tespit_et(kayit)
+  don_arsivine_ekle(kayit, don_bu_gece, don_yarin)
+
+  ciy = ciy_noktasi_hesapla(
+      kayit.get("MGM_Anlik_C") or kayit.get("OM_Anlik_C"),
+      kayit.get("MGM_Nem") or kayit.get("OM_Nem"),
+  )
+  gdd = gdd_hesapla(
+      kayit.get("MGM_EnDusuk_C") or kayit.get("OM_EnDusuk_C"),
+      kayit.get("MGM_EnYuksek_C") or kayit.get("OM_EnYuksek_C"),
+  )
   mgm_mae, om_mae, gun_sayisi = dogruluk_karnesi_hesapla(df)
-  trend_html = trend_bilgisi_hesapla(df, kayit)
+  trend_html = trend_ve_rekor_hesapla(df, kayit)
+  tarihte_bugun_html = tarihte_bugun_getir(df, simdi)
   kiyafet_html = kiyafet_tavsiyesi_uret(kayit)
-  tarim_html = tarim_notu_uret(kayit)
+  tarim_html = tarim_notu_uret(kayit, ciy, gdd)
   hissedilen = hissedilen_sicaklik(
       kayit.get("MGM_Anlik_C") or kayit.get("OM_Anlik_C"),
       kayit.get("MGM_Ruzgar_kmh") or kayit.get("OM_Ruzgar_kmh"),
   )
 
-  grafik_ve_panel_guncelle(df, kayit, uyarilar, mgm_mae, om_mae, gun_sayisi)
+  grafikleri_ve_readme_guncelle(df, kayit, uyarilar)
   eposta_gonder(
       kayit, uyarilar, mgm_mae, om_mae, gun_sayisi,
-      trend_html, kiyafet_html, tarim_html, hissedilen
+      trend_html, kiyafet_html, tarim_html, hissedilen, tarihte_bugun_html
   )
   aylik_ozet_gonder_gerekirse(df, simdi)
