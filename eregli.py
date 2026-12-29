@@ -1321,8 +1321,16 @@ if __name__ == "__main__":
   data_json_kaydet(kayit, uyarilar, kalibre_tahmin, kalibre_aciklama)
   grafikleri_readme_ve_panel_guncelle(grafik_df, kayit, uyarilar, kisa_ozet_html, kalibre_tahmin, kalibre_aciklama)
 
-  # Mail kutusu dolmasın: gun_sonu her zaman, ara slotlarda sadece uyarı varsa mail at
-  if slot == "gun_sonu" or uyarilar:
+  # Gecikmiş ara slotlarda gereksiz mail atma; gun_sonu her zaman gönderir
+  gecikmeli_ara_slot = (
+      slot == "sabah" and simdi.hour >= 12
+  ) or (
+      slot == "oglen" and simdi.hour >= 18
+  ) or (
+      slot == "aksam" and simdi.hour >= 23
+  )
+
+  if slot == "gun_sonu" or (uyarilar and not gecikmeli_ara_slot):
     eposta_gonder(
         kayit, uyarilar, mgm_mae, om_mae, gun_sayisi, yagis_oran, yagis_toplam,
         trend_html, kiyafet_html, tarim_html, hissedilen, tarihte_bugun_html,
