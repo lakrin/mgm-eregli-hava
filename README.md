@@ -4,10 +4,10 @@ Sabah, öğlen ve akşam kayıtları `konya_eregli_gunluk_veriler.xlsx` içindek
 
 > **Aktif Uyarılar:** DON RİSKİ (Bu Gece - Orta Şiddette Don), DON RİSKİ (Yarın - Orta Şiddette Don)
 
-## Son Güncelleme (2026-12-29 08:55 — sabah)
-* **MGM:** 4 °C (Az Bulutlu)
-* **Open-Meteo:** 1.6 °C
-* **MET Norway:** 1.6 °C
+## Son Güncelleme (2026-12-29 15:14 — sabah)
+* **MGM:** 6.7 °C (Çok Bulutlu)
+* **Open-Meteo:** 6.2 °C
+* **MET Norway:** 5.5 °C
 * **Dünkü Yağış (MGM):** 1.0 mm
 * **Kalibre Yarınki En Yüksek Tahmin:** 3.5 °C *(50/50 Eşit Ağırlık)*
 
