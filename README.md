@@ -2,14 +2,14 @@
 
 Sabah, öğlen ve akşam kayıtları `konya_eregli_gunluk_veriler.xlsx` içindeki **`Ham_Kayitlar`** sayfasına; gün sonu toplam ve ortalamaları **`Gun_Sonu`** sayfasına yazılır.
 
-> **Aktif Uyarılar:** DON RİSKİ (Bu Gece - Orta Şiddette Don), DON RİSKİ (Yarın - Orta Şiddette Don)
+> **Aktif Uyarılar:** DON RİSKİ (Bu Gece - Orta Şiddette Don), DON RİSKİ (Yarın - Orta Şiddette Don), KAR YAĞIŞI
 
-## Son Güncelleme (2026-12-30 00:42 — aksam)
-* **MGM:** 2.1 °C (HHY)
+## Son Güncelleme (2026-12-30 01:33 — aksam)
+* **MGM:** 1.3 °C (Hafif Kar Yağışlı)
 * **Open-Meteo:** 0.8 °C
-* **MET Norway:** 2.0 °C
+* **MET Norway:** 1.2 °C
 * **Dünkü Yağış (MGM):** 3.0 mm
-* **Kalibre Yarınki En Yüksek Tahmin:** 3.6 °C *(50/50 Eşit Ağırlık)*
+* **Kalibre Yarınki En Yüksek Tahmin:** 4.0 °C *(50/50 Eşit Ağırlık)*
 
 ## Grafikler
 ![Sıcaklık Karşılaştırma Grafiği](sicaklik_karsilastirma.png)
