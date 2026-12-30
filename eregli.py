@@ -40,36 +40,7 @@ DATA_JSON_DOSYASI = "data.json"
 
 EREGLI_LAT = 37.5133
 EREGLI_LON = 34.0467
-
-# "oto" = sadece çeyrek/yıl sonlarında çizer. İstersen "hepsi" yapabilirsin.
-GRAFIK_MODU = "oto"
-
-# sabah, oglen, aksam, gun_sonu (veya manuel)
-RUN_SLOT = os.environ.get("RUN_SLOT", "manuel").strip().lower()
-
-TOPLANABILIR_SUTUNLAR = [
-    "MGM_Yagis_24s_mm",
-    "OM_Yagis_Gunluk_mm",
-    "OM_ET0_mm",
-    "Soguklama_Saat",
-]
-
-ORTALAMA_SUTUNLAR = [
-    "MGM_Anlik_C",
-    "OM_Anlik_C",
-    "MET_Anlik_C",
-    "MGM_Nem",
-    "OM_Nem",
-    "MET_Nem",
-    "MGM_Ruzgar_kmh",
-    "OM_Ruzgar_kmh",
-    "MET_Ruzgar_kmh",
-    "MGM_Basinc_hPa",
-    "OM_Basinc_hPa",
-    "MET_Basinc_hPa",
-    "OM_Toprak_0cm_C",
-    "OM_Toprak_6cm_C",
-]
+GRAFIK_MODU = "oto"  # "oto" veya "hepsi"
 
 HADISE_SOZLUK = {
     "A": "Açık",
@@ -119,15 +90,12 @@ def mgm_saat_tr(veri_zamani):
     return "-"
   try:
     dt_utc = datetime.strptime(str(veri_zamani)[:19], "%Y-%m-%dT%H:%M:%S")
-    dt_tr = dt_utc + timedelta(hours=3)
-    return dt_tr.strftime("%H:%M")
+    return (dt_utc + timedelta(hours=3)).strftime("%H:%M")
   except Exception:
     return str(veri_zamani)
 
 
-def yagis_saatlerini_grupla(
-    saat_listesi, yagis_listesi, olasilik_listesi=None, hedef_tarih="", etiket="Bugün"
-):
+def yagis_saatlerini_grupla(saat_listesi, yagis_listesi, olasilik_listesi=None, hedef_tarih="", etiket="Bugün"):
   yagisli_saatler = []
   for i, zaman in enumerate(saat_listesi):
     if not str(zaman).startswith(hedef_tarih):
@@ -154,19 +122,6 @@ def yagis_saatlerini_grupla(
       bas = bit = s
   araliklar.append(f"{bas:02d}:00–{bit + 1:02d}:00")
   return f"{etiket} {' ve '.join(araliklar)} arası yağış bekleniyor."
-
-
-def yarin_kaynak_notu_uret(yarin_yagis_saat, kaynak="Open-Meteo"):
-  if not yarin_yagis_saat:
-    return ""
-  if "beklenmiyor" in yarin_yagis_saat.lower():
-    return f"Yarın {kaynak} verilerine göre yağış beklenmiyor."
-  aralik = yarin_yagis_saat
-  if aralik.startswith("Yarın "):
-    aralik = aralik[len("Yarın "):]
-  if aralik.endswith(" arası yağış bekleniyor."):
-    aralik = aralik[:-len(" arası yağış bekleniyor.")]
-  return f"Yarın {aralik} arası {kaynak} verilerine göre yağış bekleniyor."
 
 
 def hissedilen_sicaklik(sicaklik, ruzgar_kmh):
@@ -299,13 +254,9 @@ def gunluk_kisa_ozet_uret(kayit, hissedilen, don_bu_gece, don_yarin, don_siddet,
     don_cumle = f"Yarın en yüksek sıcaklığın {yarin_max}°C civarında olması bekleniyor." if yarin_max is not None else ""
 
   yagis_ek = f" {yagis_saat}" if "beklenmiyor" not in yagis_saat and yagis_saat else ""
+  yarin_ek = f" {yarin_yagis_saat}" if yarin_yagis_saat else ""
   ek = f" {basinc_yorum}" if basinc_yorum else ""
-  son_not = ""
-  if kayit.get("Slot") == "gun_sonu":
-    not_metni = yarin_kaynak_notu_uret(yarin_yagis_saat, "Open-Meteo")
-    if not_metni:
-      son_not = f" {not_metni}"
-  return f"{giris} {don_cumle}{yagis_ek}{ek}{son_not}".strip()
+  return f"{giris} {don_cumle}{yagis_ek}{yarin_ek}{ek}".strip()
 
 
 def kiyafet_tavsiyesi_uret(kayit):
@@ -425,12 +376,7 @@ def tarim_notu_uret(kayit, ciy_noktasi, gdd, kumulatif_gdd, delta_t, soguklama, 
   else:
     ciy_metni = "-"
 
-  if gdd == 0:
-    gdd_yorum = "soğuk nedeniyle bitki gelişimi durgun"
-  elif gdd < 5:
-    gdd_yorum = "yavaş gelişim"
-  else:
-    gdd_yorum = "aktif gelişim"
+  gdd_yorum = "soğuk nedeniyle bitki gelişimi durgun" if gdd == 0 else ("yavaş gelişim" if gdd < 5 else "aktif gelişim")
 
   return (
       f"<b>Saatlik Yağış Tahmini:</b> {yagis_saat}<br>"
@@ -464,8 +410,7 @@ def mgm_veri_cek():
     veri = r_durum.json()[0]
     hadise_kodu = veri.get("hadiseKodu")
 
-    en_dusuk, en_yuksek = None, None
-    yarin_dusuk, yarin_yuksek = None, None
+    en_dusuk = en_yuksek = yarin_dusuk = yarin_yuksek = None
     if gunluk_istno:
       r_tahmin = requests.get(
           f"https://servis.mgm.gov.tr/web/tahminler/gunluk?istno={gunluk_istno}",
@@ -479,7 +424,6 @@ def mgm_veri_cek():
         yarin_dusuk = temizle(t.get("enDusukGun2"))
         yarin_yuksek = temizle(t.get("enYuksekGun2"))
 
-    ruzgar_yon = temizle(veri.get("ruzgarYon"))
     return {
         "MGM_Anlik_C": temizle(veri.get("sicaklik")),
         "MGM_EnDusuk_C": en_dusuk,
@@ -489,7 +433,7 @@ def mgm_veri_cek():
         "MGM_Hava_Durumu": HADISE_SOZLUK.get(hadise_kodu, hadise_kodu),
         "MGM_Nem": temizle(veri.get("nem")),
         "MGM_Ruzgar_kmh": temizle(veri.get("ruzgarHiz")),
-        "MGM_Ruzgar_Yon": ruzgar_yonu_cevir(ruzgar_yon),
+        "MGM_Ruzgar_Yon": ruzgar_yonu_cevir(temizle(veri.get("ruzgarYon"))),
         "MGM_Basinc_hPa": temizle(veri.get("aktuelBasinc")),
         "MGM_Yagis_24s_mm": temizle(veri.get("yagis24Saat")),
         "MGM_Kar_cm": temizle(veri.get("karYukseklik")),
@@ -529,22 +473,7 @@ def open_meteo_veri_cek(bugun_str):
     tmax = daily.get("temperature_2m_max", [])
     prec = daily.get("precipitation_sum", [])
     et0 = daily.get("et0_fao_evapotranspiration", [])
-
     yarin_str = (datetime.strptime(bugun_str, "%Y-%m-%d") + timedelta(days=1)).strftime("%Y-%m-%d")
-    yagis_saat_metni = yagis_saatlerini_grupla(
-        hourly.get("time", []),
-        hourly.get("precipitation", []),
-        hourly.get("precipitation_probability", []),
-        bugun_str,
-        etiket="Bugün",
-    )
-    yarin_yagis_saat_metni = yagis_saatlerini_grupla(
-        hourly.get("time", []),
-        hourly.get("precipitation", []),
-        hourly.get("precipitation_probability", []),
-        yarin_str,
-        etiket="Yarın",
-    )
 
     return {
         "OM_Anlik_C": current.get("temperature_2m"),
@@ -560,8 +489,14 @@ def open_meteo_veri_cek(bugun_str):
         "OM_ET0_mm": et0[0] if len(et0) > 0 else None,
         "OM_Toprak_0cm_C": current.get("soil_temperature_0cm"),
         "OM_Toprak_6cm_C": current.get("soil_temperature_6cm"),
-        "OM_Yagis_Saatleri": yagis_saat_metni,
-        "OM_Yarin_Yagis_Saatleri": yarin_yagis_saat_metni,
+        "OM_Yagis_Saatleri": yagis_saatlerini_grupla(
+            hourly.get("time", []), hourly.get("precipitation", []),
+            hourly.get("precipitation_probability", []), bugun_str, "Bugün"
+        ),
+        "OM_Yarin_Yagis_Saatleri": yagis_saatlerini_grupla(
+            hourly.get("time", []), hourly.get("precipitation", []),
+            hourly.get("precipitation_probability", []), yarin_str, "Yarın"
+        ),
     }
   except Exception as e:
     print(f"Open-Meteo hatası: {e}")
@@ -583,15 +518,12 @@ def met_norway_veri_cek():
     timeseries = r.json().get("properties", {}).get("timeseries", [])
     if not timeseries:
       raise ValueError("Boş veri döndü")
-
     inst = timeseries[0]["data"]["instant"]["details"]
     ruzgar_ms = inst.get("wind_speed")
-    ruzgar_kmh = round(ruzgar_ms * 3.6, 1) if ruzgar_ms is not None else None
-
     return {
         "MET_Anlik_C": inst.get("air_temperature"),
         "MET_Nem": inst.get("relative_humidity"),
-        "MET_Ruzgar_kmh": ruzgar_kmh,
+        "MET_Ruzgar_kmh": round(ruzgar_ms * 3.6, 1) if ruzgar_ms is not None else None,
         "MET_Basinc_hPa": inst.get("air_pressure_at_sea_level"),
     }
   except Exception as e:
@@ -606,9 +538,9 @@ def uyarilari_tespit_et(kayit):
 
   don_bu_gece = any(x <= 0 for x in bugun_sic)
   don_yarin = any(x <= 0 for x in yarin_sic)
-
   tum_min = bugun_sic + yarin_sic
   en_dusuk = min(tum_min) if tum_min else None
+
   if en_dusuk is None or en_dusuk > 0:
     don_siddet = "Yok"
   elif en_dusuk > -2:
@@ -650,145 +582,52 @@ def don_arsivine_ekle(kayit, don_bu_gece, don_yarin, don_siddet):
       if isinstance(x, (int, float))
   ]
   zaman_etiket = "Bu Gece ve Yarın" if (don_bu_gece and don_yarin) else ("Bu Gece" if don_bu_gece else "Yarın")
-  yeni_satir = {
+  yeni_df = pd.DataFrame([{
       "Tarih": kayit["Tarih"],
-      "Slot": kayit.get("Slot", "manuel"),
+      "Saat": kayit["Saat"],
       "Don_Donemi": zaman_etiket,
       "Don_Siddeti": don_siddet,
       "MGM_Anlik_C": kayit.get("MGM_Anlik_C"),
       "Beklenen_Min_C": min(en_dusukler) if en_dusukler else None,
       "MGM_Hava_Durumu": kayit.get("MGM_Hava_Durumu"),
       "MGM_Nem": kayit.get("MGM_Nem"),
-  }
-  yeni_df = pd.DataFrame([yeni_satir])
+  }])
   if os.path.exists(DON_ARSIV_DOSYASI):
     mevcut = pd.read_excel(DON_ARSIV_DOSYASI)
     mevcut = mevcut[mevcut["Tarih"].astype(str) != kayit["Tarih"]]
-    birlesik = pd.concat([mevcut, yeni_df], ignore_index=True)
+    birlesik = pd.concat([mevcut, yeni_df], ignore_index=True).sort_values("Tarih")
   else:
     birlesik = yeni_df
   birlesik.to_excel(DON_ARSIV_DOSYASI, index=False)
 
 
-def excel_sayfalarini_oku():
+def mevcut_verileri_oku():
   if not os.path.exists(EXCEL_DOSYASI):
-    return pd.DataFrame(), pd.DataFrame()
+    return pd.DataFrame()
   try:
-    ham_df = pd.read_excel(EXCEL_DOSYASI, sheet_name="Ham_Kayitlar")
+    return pd.read_excel(EXCEL_DOSYASI, sheet_name="Gunluk_Kayitlar")
   except Exception:
-    ham_df = pd.read_excel(EXCEL_DOSYASI)
-  try:
-    ozet_df = pd.read_excel(EXCEL_DOSYASI, sheet_name="Gun_Sonu")
-  except Exception:
-    ozet_df = pd.DataFrame()
-  return ham_df, ozet_df
+    return pd.read_excel(EXCEL_DOSYASI)
 
 
-def onceki_gun_yagis_getir(ozet_df, ham_df, simdi):
-  dun_str = (simdi - timedelta(days=1)).strftime("%Y-%m-%d")
-  if not ozet_df.empty and "Tarih" in ozet_df.columns:
-    satir = ozet_df[ozet_df["Tarih"].astype(str) == dun_str]
-    if not satir.empty:
-      row = satir.iloc[-1]
-      mgm_d = row.get("MGM_Yagis_24s_mm")
-      om_d = row.get("OM_Yagis_Gunluk_mm")
-      return (
-          None if pd.isna(mgm_d) else float(mgm_d),
-          None if pd.isna(om_d) else float(om_d),
-      )
-  if not ham_df.empty and "Tarih" in ham_df.columns:
-    satir = ham_df[ham_df["Tarih"].astype(str) == dun_str]
-    if not satir.empty:
-      row = satir.iloc[-1]
-      mgm_d = row.get("MGM_Yagis_24s_mm")
-      om_d = row.get("OM_Yagis_Gunluk_mm")
-      return (
-          None if pd.isna(mgm_d) else float(mgm_d),
-          None if pd.isna(om_d) else float(om_d),
-      )
-  return None, None
-
-
-def gun_sonu_ozeti_olustur(ham_df, ozet_df, tarih_str):
-  if ham_df.empty:
-    return None
-  alt = ham_df[
-      (ham_df["Tarih"].astype(str) == tarih_str)
-      & (ham_df.get("Slot", pd.Series(dtype=str)).isin(["sabah", "oglen", "aksam"]))
-  ]
-  if alt.empty:
-    alt = ham_df[ham_df["Tarih"].astype(str) == tarih_str]
-  if alt.empty:
-    return None
-
-  dun_mgm_yagis, dun_om_yagis = onceki_gun_yagis_getir(
-      ozet_df, ham_df, datetime.strptime(tarih_str, "%Y-%m-%d")
-  )
-
-  ozet = {
-      "Tarih": tarih_str,
-      "Saat": "23:45",
-      "Slot": "gun_sonu",
-      "Kayit_Sayisi": len(alt),
-      "Dun_MGM_Yagis_mm": dun_mgm_yagis,
-      "Dun_OM_Yagis_mm": dun_om_yagis,
-  }
-
-  for col in TOPLANABILIR_SUTUNLAR:
-    if col in alt.columns:
-      s = pd.to_numeric(alt[col], errors="coerce")
-      ozet[col] = round(float(s.sum()), 2) if s.notna().any() else None
-
-  for col in ORTALAMA_SUTUNLAR:
-    if col in alt.columns:
-      s = pd.to_numeric(alt[col], errors="coerce")
-      ozet[col] = round(float(s.mean()), 1) if s.notna().any() else None
-
-  for col in [
-      "MGM_EnDusuk_C", "MGM_EnYuksek_C", "MGM_Yarin_EnDusuk_C", "MGM_Yarin_EnYuksek_C",
-      "OM_EnDusuk_C", "OM_EnYuksek_C", "OM_Yarin_EnDusuk_C", "OM_Yarin_EnYuksek_C",
-      "OM_Yarin_Yagis_mm",
-  ]:
-    if col in alt.columns:
-      son_deger = alt[col].dropna()
-      ozet[col] = son_deger.iloc[-1] if not son_deger.empty else None
-
-  for col in [
-      "MGM_Hava_Durumu", "MGM_Ruzgar_Yon", "MGM_Olcum_Saati_TR",
-      "OM_Yagis_Saatleri", "OM_Yarin_Yagis_Saatleri",
-  ]:
-    if col in alt.columns:
-      son_deger = alt[col].dropna()
-      ozet[col] = son_deger.iloc[-1] if not son_deger.empty else "-"
-
-  sic_cols = [c for c in ["MGM_Anlik_C", "OM_Anlik_C", "MET_Anlik_C"] if c in alt.columns]
-  if sic_cols:
-    tum_sic = pd.concat([pd.to_numeric(alt[c], errors="coerce") for c in sic_cols]).dropna()
-    ozet["Gun_Min_C"] = round(float(tum_sic.min()), 1) if not tum_sic.empty else None
-    ozet["Gun_Max_C"] = round(float(tum_sic.max()), 1) if not tum_sic.empty else None
-
-  if ozet.get("MGM_Anlik_C") is not None and ozet.get("OM_Anlik_C") is not None:
-    ozet["Sicaklik_Farki_C"] = round(float(ozet["MGM_Anlik_C"]) - float(ozet["OM_Anlik_C"]), 2)
-  else:
-    ozet["Sicaklik_Farki_C"] = None
-
-  don_var = ("Don_Riski_Var" in alt.columns) and (alt["Don_Riski_Var"] == "Evet").any()
-  ozet["Don_Riski_Var"] = "Evet" if don_var else "Hayır"
-  if "Don_Siddeti" in alt.columns:
-    siddetler = [x for x in alt["Don_Siddeti"].dropna().astype(str) if x != "Yok"]
-    ozet["Don_Siddeti"] = siddetler[-1] if siddetler else "Yok"
-  else:
-    ozet["Don_Siddeti"] = "Yok"
-
-  return ozet
-
-
-def excel_kaydet(ham_df, ozet_df):
+def excel_kaydet(df):
+  df = df.sort_values("Tarih").reset_index(drop=True)
   with pd.ExcelWriter(EXCEL_DOSYASI, engine="openpyxl") as writer:
-    if not ham_df.empty:
-      ham_df.to_excel(writer, sheet_name="Ham_Kayitlar", index=False)
-    if not ozet_df.empty:
-      ozet_df.to_excel(writer, sheet_name="Gun_Sonu", index=False)
+    df.to_excel(writer, sheet_name="Gunluk_Kayitlar", index=False)
+  return df
+
+
+def onceki_gun_yagis_getir(df, simdi):
+  dun_str = (simdi - timedelta(days=1)).strftime("%Y-%m-%d")
+  if df.empty or "Tarih" not in df.columns:
+    return None, None
+  satir = df[df["Tarih"].astype(str) == dun_str]
+  if satir.empty:
+    return None, None
+  row = satir.iloc[-1]
+  mgm_d = row.get("MGM_Yagis_24s_mm")
+  om_d = row.get("OM_Yagis_Gunluk_mm")
+  return (None if pd.isna(mgm_d) else float(mgm_d), None if pd.isna(om_d) else float(om_d))
 
 
 def tarihte_bugun_getir(df, simdi):
@@ -799,33 +638,33 @@ def tarihte_bugun_getir(df, simdi):
   if gecmis.empty:
     return ""
   row = gecmis.iloc[0]
-  sic = row.get("MGM_Anlik_C", "-")
-  hava = row.get("MGM_Hava_Durumu", "-")
   don_notu = " (<b>Don riski vardı</b>)" if row.get("Don_Riski_Var") == "Evet" else ""
-  return f"<b>1 yıl önce bugün ({gecen_yil_tarih}):</b> {sic} °C, {hava}{don_notu}"
+  return f"<b>1 yıl önce bugün ({gecen_yil_tarih}):</b> {row.get('MGM_Anlik_C', '-')} °C, {row.get('MGM_Hava_Durumu', '-')}{don_notu}"
 
 
 def trend_ve_rekor_hesapla(df, son_kayit):
   if df.empty:
     return ""
-  son_30 = df.tail(30)
   parcalar = []
   if len(df) >= 2 and "MGM_Anlik_C" in df.columns:
-    dun = df.sort_values("Tarih").iloc[-2]["MGM_Anlik_C"]
+    dun = df.iloc[-2]["MGM_Anlik_C"]
     bugun = son_kayit.get("MGM_Anlik_C")
     if pd.notna(dun) and bugun is not None:
       fark = round(float(bugun) - float(dun), 1)
       yon = "arttı" if fark > 0 else "düştü"
       parcalar.append(f"Düne göre <b>{abs(fark)} °C {yon}</b>.")
-  ser30 = pd.to_numeric(son_30["MGM_Anlik_C"], errors="coerce") if "MGM_Anlik_C" in son_30.columns else pd.Series(dtype=float)
-  if ser30.notna().any():
-    parcalar.append(f"Son 30 gün: en soğuk <b>{ser30.min()} °C</b>, en sıcak <b>{ser30.max()} °C</b>.")
-  ser_all = pd.to_numeric(df["MGM_Anlik_C"], errors="coerce") if "MGM_Anlik_C" in df.columns else pd.Series(dtype=float)
-  if len(df) >= 5 and ser_all.notna().any() and son_kayit.get("MGM_Anlik_C") is not None:
-    if float(son_kayit["MGM_Anlik_C"]) <= float(ser_all.min()):
-      parcalar.append("<b>Bugün arşivdeki en soğuk ölçüm kaydedildi!</b>")
-    elif float(son_kayit["MGM_Anlik_C"]) >= float(ser_all.max()):
-      parcalar.append("<b>Bugün arşivdeki en sıcak ölçüm kaydedildi!</b>")
+  son_30 = df.tail(30)
+  if "MGM_Anlik_C" in son_30.columns:
+    ser30 = pd.to_numeric(son_30["MGM_Anlik_C"], errors="coerce")
+    if ser30.notna().any():
+      parcalar.append(f"Son 30 gün: en soğuk <b>{ser30.min()} °C</b>, en sıcak <b>{ser30.max()} °C</b>.")
+  if len(df) >= 5 and "MGM_Anlik_C" in df.columns and son_kayit.get("MGM_Anlik_C") is not None:
+    ser_all = pd.to_numeric(df["MGM_Anlik_C"], errors="coerce")
+    if ser_all.notna().any():
+      if float(son_kayit["MGM_Anlik_C"]) <= float(ser_all.min()):
+        parcalar.append("<b>Bugün arşivdeki en soğuk ölçüm kaydedildi!</b>")
+      elif float(son_kayit["MGM_Anlik_C"]) >= float(ser_all.max()):
+        parcalar.append("<b>Bugün arşivdeki en sıcak ölçüm kaydedildi!</b>")
   return " ".join(parcalar)
 
 
@@ -834,7 +673,7 @@ def dogruluk_karnesi_hesapla(df):
     return None, None, 0, None, 0
   df_sirali = df.sort_values("Tarih").reset_index(drop=True)
   mgm_hatalar, om_hatalar = [], []
-  yagis_dogru, yagis_toplam = 0, 0
+  yagis_dogru = yagis_toplam = 0
 
   for i in range(1, len(df_sirali)):
     onceki, bugun = df_sirali.iloc[i - 1], df_sirali.iloc[i]
@@ -849,17 +688,10 @@ def dogruluk_karnesi_hesapla(df):
     if pd.notna(onceki.get("OM_Yarin_EnYuksek_C")) and pd.notna(bugun.get("OM_EnYuksek_C")):
       om_hatalar.append(abs(float(onceki["OM_Yarin_EnYuksek_C"]) - float(bugun["OM_EnYuksek_C"])))
 
-    gercek_yagis = None
-    if "Dun_MGM_Yagis_mm" in df_sirali.columns and pd.notna(bugun.get("Dun_MGM_Yagis_mm")):
-      gercek_yagis = float(bugun["Dun_MGM_Yagis_mm"])
-    elif pd.notna(bugun.get("MGM_Yagis_24s_mm")):
-      gercek_yagis = float(bugun["MGM_Yagis_24s_mm"])
-
-    if "OM_Yarin_Yagis_mm" in df_sirali.columns and pd.notna(onceki.get("OM_Yarin_Yagis_mm")) and gercek_yagis is not None:
-      tahmin_var = float(onceki["OM_Yarin_Yagis_mm"]) >= 0.5
-      gercek_var = gercek_yagis >= 0.1
+    gercek_yagis = bugun.get("Dun_MGM_Yagis_mm") if pd.notna(bugun.get("Dun_MGM_Yagis_mm")) else bugun.get("MGM_Yagis_24s_mm")
+    if pd.notna(onceki.get("OM_Yarin_Yagis_mm")) and pd.notna(gercek_yagis):
       yagis_toplam += 1
-      if tahmin_var == gercek_var:
+      if (float(onceki["OM_Yarin_Yagis_mm"]) >= 0.5) == (float(gercek_yagis) >= 0.1):
         yagis_dogru += 1
 
   mgm_mae = round(sum(mgm_hatalar) / len(mgm_hatalar), 2) if mgm_hatalar else None
@@ -879,41 +711,34 @@ def kalibre_tahmin_hesapla(kayit, mgm_mae, om_mae):
     return mgm_t, "Sadece MGM"
   if not mgm_mae or not om_mae:
     return round((mgm_t + om_t) / 2, 1), "50/50 Eşit Ağırlık"
-
   w_mgm = 1.0 / max(mgm_mae, 0.1)
   w_om = 1.0 / max(om_mae, 0.1)
   toplam_w = w_mgm + w_om
   agirlik_mgm = round((w_mgm / toplam_w) * 100)
-  agirlik_om = 100 - agirlik_mgm
   tahmin = round((mgm_t * w_mgm + om_t * w_om) / toplam_w, 1)
-  return tahmin, f"MGM %{agirlik_mgm} / OM %{agirlik_om}"
+  return tahmin, f"MGM %{agirlik_mgm} / OM %{100 - agirlik_mgm}"
 
 
 def periodik_grafik_uret(df, simdi):
   uretilenler = []
   son_gun = calendar.monthrange(simdi.year, simdi.month)[1]
   hepsi = (GRAFIK_MODU == "hepsi")
-
   periyotlar = [
       (90, "grafik_90gun.png", "Son 90 Gün", hepsi or (simdi.day == son_gun and simdi.month in (3, 6, 9, 12))),
       (180, "grafik_180gun.png", "Son 180 Gün", hepsi or (simdi.day == son_gun and simdi.month in (6, 12))),
       (365, "grafik_365gun.png", "Son 1 Yıl (365 Gün)", hepsi or (simdi.day == 31 and simdi.month == 12)),
   ]
-
   for gun, dosya, etiket, kosul in periyotlar:
     if not kosul or len(df) < 2:
       continue
-    alt = df.sort_values("Tarih").tail(gun).copy()
+    alt = df.tail(gun).copy()
     plt.figure(figsize=(10, 4.5))
     if "MGM_Anlik_C" in alt.columns:
       plt.plot(alt["Tarih"], pd.to_numeric(alt["MGM_Anlik_C"], errors="coerce"), label="MGM (°C)", color="#1f77b4")
     if "OM_Anlik_C" in alt.columns:
       plt.plot(alt["Tarih"], pd.to_numeric(alt["OM_Anlik_C"], errors="coerce"), label="Open-Meteo (°C)", color="#ff7f0e", alpha=0.8)
-    plt.title(f"Konya Ereğli - {etiket} Sıcaklık Özeti (Mevcut {len(alt)} gün)")
-    plt.xlabel("Tarih")
-    plt.ylabel("Sıcaklık (°C)")
-    step = max(1, len(alt) // 10)
-    plt.xticks(range(0, len(alt), step), alt["Tarih"].iloc[::step], rotation=45, ha="right")
+    plt.title(f"Konya Ereğli - {etiket} Sıcaklık Özeti ({len(alt)} gün)")
+    plt.xticks(rotation=45, ha="right")
     plt.grid(True, linestyle="--", alpha=0.5)
     plt.legend()
     plt.tight_layout()
@@ -927,7 +752,6 @@ def data_json_kaydet(son_kayit, uyarilar, kalibre_tahmin, kalibre_aciklama):
   veri = {
       "tarih": son_kayit["Tarih"],
       "saat": son_kayit["Saat"],
-      "slot": son_kayit.get("Slot", RUN_SLOT),
       "mgm_sicaklik_c": son_kayit.get("MGM_Anlik_C"),
       "mgm_hava_durumu": son_kayit.get("MGM_Hava_Durumu"),
       "mgm_nem": son_kayit.get("MGM_Nem"),
@@ -937,7 +761,6 @@ def data_json_kaydet(son_kayit, uyarilar, kalibre_tahmin, kalibre_aciklama):
       "dun_mgm_yagis_mm": son_kayit.get("Dun_MGM_Yagis_mm"),
       "yagis_saatleri": son_kayit.get("OM_Yagis_Saatleri"),
       "yarin_yagis_saatleri": son_kayit.get("OM_Yarin_Yagis_Saatleri"),
-      "yarin_yagis_mm": son_kayit.get("OM_Yarin_Yagis_mm"),
       "don_riski": son_kayit.get("Don_Riski_Var"),
       "don_siddeti": son_kayit.get("Don_Siddeti"),
       "uyarilar": uyarilar,
@@ -952,15 +775,14 @@ def grafikleri_readme_ve_panel_guncelle(df, son_kayit, uyarilar, kisa_ozet_html,
   son_30 = df.tail(30).copy()
 
   plt.figure(figsize=(10, 4.5))
-  if "MGM_Anlik_C" in son_30.columns:
-    plt.plot(son_30["Tarih"], pd.to_numeric(son_30["MGM_Anlik_C"], errors="coerce"), marker="o", label="MGM (°C)", color="#1f77b4")
-  if "OM_Anlik_C" in son_30.columns:
-    plt.plot(son_30["Tarih"], pd.to_numeric(son_30["OM_Anlik_C"], errors="coerce"), marker="s", label="Open-Meteo (°C)", color="#ff7f0e")
-  if "MET_Anlik_C" in son_30.columns and son_30["MET_Anlik_C"].notna().any():
-    plt.plot(son_30["Tarih"], pd.to_numeric(son_30["MET_Anlik_C"], errors="coerce"), marker="^", label="MET Norway (°C)", color="#2ca02c")
-  plt.title("Konya Ereğli - Gün Sonu Sıcaklık Karşılaştırması (Son 30 Gün)")
-  plt.xlabel("Tarih")
-  plt.ylabel("Sıcaklık (°C)")
+  for col, lbl, clr, mk in [
+      ("MGM_Anlik_C", "MGM (°C)", "#1f77b4", "o"),
+      ("OM_Anlik_C", "Open-Meteo (°C)", "#ff7f0e", "s"),
+      ("MET_Anlik_C", "MET Norway (°C)", "#2ca02c", "^"),
+  ]:
+    if col in son_30.columns and son_30[col].notna().any():
+      plt.plot(son_30["Tarih"], pd.to_numeric(son_30[col], errors="coerce"), marker=mk, label=lbl, color=clr)
+  plt.title("Konya Ereğli - Sıcaklık Karşılaştırması (Son 30 Gün)")
   plt.xticks(rotation=45, ha="right")
   plt.grid(True, linestyle="--", alpha=0.5)
   plt.legend()
@@ -969,18 +791,15 @@ def grafikleri_readme_ve_panel_guncelle(df, son_kayit, uyarilar, kisa_ozet_html,
   plt.close()
 
   fig, ax1 = plt.subplots(figsize=(10, 4.5))
-  ax1.set_xlabel("Tarih")
-  ax1.set_ylabel("Nem (%)", color="#17becf")
   if "MGM_Nem" in son_30.columns:
     ax1.plot(son_30["Tarih"], pd.to_numeric(son_30["MGM_Nem"], errors="coerce"), marker="o", color="#17becf")
-  ax1.tick_params(axis="y", labelcolor="#17becf")
+  ax1.set_ylabel("Nem (%)", color="#17becf")
   plt.xticks(rotation=45, ha="right")
   ax2 = ax1.twinx()
-  ax2.set_ylabel("Rüzgar Hızı (km/s)", color="#9467bd")
   if "MGM_Ruzgar_kmh" in son_30.columns:
     ax2.plot(son_30["Tarih"], pd.to_numeric(son_30["MGM_Ruzgar_kmh"], errors="coerce"), marker="s", linestyle="--", color="#9467bd")
-  ax2.tick_params(axis="y", labelcolor="#9467bd")
-  plt.title("Konya Ereğli - Nem (%) ve Rüzgar Hızı (km/s) (Son 30 Gün)")
+  ax2.set_ylabel("Rüzgar (km/s)", color="#9467bd")
+  plt.title("Konya Ereğli - Nem ve Rüzgar (Son 30 Gün)")
   fig.tight_layout()
   plt.savefig(GRAFIK_NEM_RUZGAR, dpi=150)
   plt.close()
@@ -988,12 +807,9 @@ def grafikleri_readme_ve_panel_guncelle(df, son_kayit, uyarilar, kisa_ozet_html,
   plt.figure(figsize=(10, 4))
   if "Sicaklik_Farki_C" in son_30.columns and son_30["Sicaklik_Farki_C"].notna().any():
     fark_s = pd.to_numeric(son_30["Sicaklik_Farki_C"], errors="coerce").fillna(0)
-    renkler = ["#d9534f" if x > 0 else "#1f77b4" for x in fark_s]
-    plt.bar(son_30["Tarih"], fark_s, color=renkler)
+    plt.bar(son_30["Tarih"], fark_s, color=["#d9534f" if x > 0 else "#1f77b4" for x in fark_s])
     plt.axhline(0, color="#333", linewidth=0.8)
   plt.title("Kaynaklar Arası Sapma (MGM - Open-Meteo, °C)")
-  plt.xlabel("Tarih")
-  plt.ylabel("Fark (°C)")
   plt.xticks(rotation=45, ha="right")
   plt.grid(True, axis="y", linestyle="--", alpha=0.5)
   plt.tight_layout()
@@ -1002,60 +818,33 @@ def grafikleri_readme_ve_panel_guncelle(df, son_kayit, uyarilar, kisa_ozet_html,
 
   uyari_md = f"\n> **Aktif Uyarılar:** {', '.join(uyarilar)}\n" if uyarilar else ""
   kalibre_md = f"* **Kalibre Yarınki En Yüksek Tahmin:** {kalibre_tahmin} °C *({kalibre_aciklama})*\n" if kalibre_tahmin is not None else ""
-  yarin_not_md = (
-      f"* **Yarın Yağış Notu:** {yarin_kaynak_notu_uret(son_kayit.get('OM_Yarin_Yagis_Saatleri'), 'Open-Meteo')}\n"
-      if son_kayit.get("Slot") == "gun_sonu" and son_kayit.get("OM_Yarin_Yagis_Saatleri")
-      else ""
-  )
   readme_icerik = f"""# Konya Ereğli Günlük Hava Durumu Arşivi
 
-Sabah, öğlen ve akşam kayıtları `{EXCEL_DOSYASI}` içindeki **`Ham_Kayitlar`** sayfasına; gün sonu toplam ve ortalamaları **`Gun_Sonu`** sayfasına yazılır.
+Her gün Türkiye saatiyle **10:00**'da veri çeker ve önceki kayıtları koruyarak `{EXCEL_DOSYASI}` (`Gunluk_Kayitlar`) dosyasına ekler.
 {uyari_md}
-## Son Güncelleme ({son_kayit['Tarih']} {son_kayit['Saat']} — {son_kayit.get('Slot', RUN_SLOT)})
+## Son Güncelleme ({son_kayit['Tarih']} {son_kayit['Saat']})
 * **MGM:** {son_kayit.get('MGM_Anlik_C')} °C ({son_kayit.get('MGM_Hava_Durumu')})
 * **Open-Meteo:** {son_kayit.get('OM_Anlik_C')} °C
 * **MET Norway:** {son_kayit.get('MET_Anlik_C')} °C
 * **Dünkü Yağış (MGM):** {son_kayit.get('Dun_MGM_Yagis_mm')} mm
-{yarin_not_md}{kalibre_md}
-## Grafikler
-![Sıcaklık Karşılaştırma Grafiği]({GRAFIK_SICAKLIK})
-![Nem ve Rüzgar Grafiği]({GRAFIK_NEM_RUZGAR})
-![Sapma Grafiği]({GRAFIK_SAPMA})
+{kalibre_md}
+![Sıcaklık]({GRAFIK_SICAKLIK})
+![Nem ve Rüzgar]({GRAFIK_NEM_RUZGAR})
+![Sapma]({GRAFIK_SAPMA})
 """
   with open(README_DOSYASI, "w", encoding="utf-8") as f:
     f.write(readme_icerik)
 
   panel_html = f"""<!DOCTYPE html>
 <html lang="tr">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Konya Ereğli Hava Durumu Paneli</title>
-  <style>
-    body {{ font-family: Arial, sans-serif; max-width: 820px; margin: 20px auto; padding: 0 16px; color: #222; background: #f8f9fa; }}
-    .kart {{ background: #fff; padding: 16px; border-radius: 8px; box-shadow: 0 1px 4px rgba(0,0,0,0.08); margin-bottom: 16px; }}
-    .ozet {{ background: #eef5ff; border-left: 4px solid #0d6efd; }}
-    img {{ max-width: 100%; border-radius: 6px; border: 1px solid #ddd; margin-top: 8px; }}
-    table {{ width: 100%; border-collapse: collapse; }}
-    th, td {{ padding: 8px; border: 1px solid #ddd; text-align: left; }}
-    th {{ background: #f0f0f0; }}
-  </style>
-</head>
+<head><meta charset="UTF-8"><title>Konya Ereğli Hava Durumu</title></head>
 <body>
   <h1>Konya Ereğli Hava Durumu Paneli</h1>
-  <p>Son güncelleme: <strong>{son_kayit['Tarih']} {son_kayit['Saat']}</strong> ({son_kayit.get('Slot', RUN_SLOT)})</p>
-  <div class="kart ozet"><strong>Günün Özeti:</strong> {kisa_ozet_html}</div>
-  <div class="kart">
-    <table>
-      <tr><th>Kaynak</th><th>Sıcaklık</th><th>Nem</th><th>Rüzgar</th></tr>
-      <tr><td>MGM ({son_kayit.get('MGM_Hava_Durumu')})</td><td>{son_kayit.get('MGM_Anlik_C')} °C</td><td>%{son_kayit.get('MGM_Nem')}</td><td>{son_kayit.get('MGM_Ruzgar_kmh')} km/s</td></tr>
-      <tr><td>Open-Meteo</td><td>{son_kayit.get('OM_Anlik_C')} °C</td><td>%{son_kayit.get('OM_Nem')}</td><td>{son_kayit.get('OM_Ruzgar_kmh')} km/s</td></tr>
-      <tr><td>MET Norway</td><td>{son_kayit.get('MET_Anlik_C')} °C</td><td>%{son_kayit.get('MET_Nem')}</td><td>{son_kayit.get('MET_Ruzgar_kmh')} km/s</td></tr>
-    </table>
-  </div>
-  <div class="kart"><img src="{GRAFIK_SICAKLIK}" alt="Sıcaklık"></div>
-  <div class="kart"><img src="{GRAFIK_NEM_RUZGAR}" alt="Nem ve Rüzgar"></div>
-  <div class="kart"><img src="{GRAFIK_SAPMA}" alt="Kaynak Sapması"></div>
+  <p>Son güncelleme: <strong>{son_kayit['Tarih']} {son_kayit['Saat']}</strong></p>
+  <p><strong>Özet:</strong> {kisa_ozet_html}</p>
+  <img src="{GRAFIK_SICAKLIK}" style="max-width:100%;"><br>
+  <img src="{GRAFIK_NEM_RUZGAR}" style="max-width:100%;"><br>
+  <img src="{GRAFIK_SAPMA}" style="max-width:100%;">
 </body>
 </html>"""
   with open(HTML_PANEL_DOSYASI, "w", encoding="utf-8") as f:
@@ -1076,65 +865,47 @@ def eposta_gonder(
   msg = MIMEMultipart("related")
   msg["From"] = gmail_user
   msg["To"] = gmail_user
-  msg["Subject"] = f"{uyari_onek}Ereğli ({kayit.get('Slot', RUN_SLOT)}): {kayit.get('MGM_Anlik_C')}°C ({kayit['Tarih']})"
+  msg["Subject"] = f"{uyari_onek}Ereğli: {kayit.get('MGM_Anlik_C')}°C ({kayit['Tarih']})"
 
-  tarih_kutusu = (
-      f'<div style="background:#fff8e6; padding:12px; border-left:4px solid #f0ad4e; margin:12px 0; max-width:550px;">'
-      f'<h3 style="margin-top:0;">Tarihte Bugün</h3>{tarihte_bugun_html}</div>'
-      if tarihte_bugun_html else ""
-  )
-  haftalik_kutu = (
-      f'<div style="background:#f5f0ff; padding:10px 14px; border-left:4px solid #6f42c1; margin:10px 0; max-width:550px;">'
-      f'{haftalik_html}</div>'
-      if haftalik_html else ""
-  )
   yagis_karne = f" | Yağış İsabeti ({yagis_toplam} gün): %{yagis_oran}" if yagis_oran is not None else ""
   kalibre_satir = (
       f"<strong>Ereğli Kalibre Tahmini (Yarın En Yüksek):</strong> {kalibre_tahmin} °C <small>({kalibre_aciklama})</small><br>"
       if kalibre_tahmin is not None else ""
   )
   ek_grafik_html = "".join(
-      f'<p><strong>{etiket}</strong><br><img src="cid:pgrafik{idx}" style="max-width:100%; border:1px solid #ddd; border-radius:6px;"></p>'
+      f'<p><strong>{etiket}</strong><br><img src="cid:pgrafik{idx}" style="max-width:100%;"></p>'
       for idx, (_, etiket) in enumerate(periyodik_grafikler)
   )
 
   html = f"""
-    <html>
-      <body style="font-family: Arial, sans-serif; color: #222; line-height: 1.5;">
-        <h2>Konya Ereğli Hava Durumu Raporu ({kayit.get('Slot', RUN_SLOT)})</h2>
-        <div style="background:#eef5ff; padding:12px 15px; border-left:4px solid #0d6efd; border-radius:4px; margin:12px 0; max-width:550px;">
-          <strong>Özet:</strong> {kisa_ozet_html}
-        </div>
-        {haftalik_kutu}
-        <p><strong>Tarih / Saat:</strong> {kayit['Tarih']} {kayit['Saat']}</p>
-        {f'<p style="color:#d9534f;"><strong>Aktif Uyarılar:</strong> {", ".join(uyarilar)}</p>' if uyarilar else ''}
-        <table border="1" cellpadding="8" cellspacing="0" style="border-collapse: collapse; width: 100%; max-width: 550px;">
-          <tr style="background:#f0f0f0;"><th>Kaynak</th><th>Sıcaklık</th><th>Nem</th><th>Rüzgar</th></tr>
-          <tr><td><strong>MGM</strong> ({kayit.get('MGM_Hava_Durumu')})</td><td>{kayit.get('MGM_Anlik_C')} °C</td><td>%{kayit.get('MGM_Nem')}</td><td>{kayit.get('MGM_Ruzgar_kmh')} km/s</td></tr>
-          <tr><td><strong>Open-Meteo</strong></td><td>{kayit.get('OM_Anlik_C')} °C</td><td>%{kayit.get('OM_Nem')}</td><td>{kayit.get('OM_Ruzgar_kmh')} km/s</td></tr>
-          <tr><td><strong>MET Norway</strong></td><td>{kayit.get('MET_Anlik_C')} °C</td><td>%{kayit.get('MET_Nem')}</td><td>{kayit.get('MET_Ruzgar_kmh')} km/s</td></tr>
-        </table>
-        <p>
-          <strong>Hissedilen:</strong> {hissedilen if hissedilen is not None else '-'} °C<br>
-          <strong>Dünkü Yağış (MGM):</strong> {kayit.get('Dun_MGM_Yagis_mm')} mm<br>
-          {kalibre_satir}
-          {f'<strong>Trend:</strong> {trend_html}<br>' if trend_html else ''}
-          {f'<strong>Tahmin Doğruluk Karnesi ({gun_sayisi} gün):</strong> MGM ±{mgm_mae} °C | OM ±{om_mae} °C{yagis_karne}' if gun_sayisi > 0 else ''}
-        </p>
-        {tarih_kutusu}
-        <div style="background:#f8fafc; padding:12px; border-left:4px solid #1f77b4; margin:12px 0; max-width:550px;">
-          <h3 style="margin-top:0;">Kıyafet Tavsiyesi</h3>{kiyafet_html}
-        </div>
-        <div style="background:#f4fbf4; padding:12px; border-left:4px solid #2ca02c; margin:12px 0; max-width:550px;">
-          <h3 style="margin-top:0;">Tarımsal Not</h3>{tarim_html}
-        </div>
-        <p><img src="cid:grafik1" style="max-width:100%; border:1px solid #ddd; border-radius:6px;"></p>
-        <p><img src="cid:grafik2" style="max-width:100%; border:1px solid #ddd; border-radius:6px;"></p>
-        <p><img src="cid:grafik3" style="max-width:100%; border:1px solid #ddd; border-radius:6px;"></p>
-        {ek_grafik_html}
-      </body>
-    </html>
-    """
+    <html><body style="font-family:Arial,sans-serif;color:#222;">
+      <h2>Konya Ereğli Günlük Raporu</h2>
+      <p style="background:#eef5ff;padding:12px;border-left:4px solid #0d6efd;"><strong>Özet:</strong> {kisa_ozet_html}</p>
+      {f'<p style="background:#f5f0ff;padding:10px;border-left:4px solid #6f42c1;">{haftalik_html}</p>' if haftalik_html else ''}
+      <p><strong>Tarih / Saat:</strong> {kayit['Tarih']} {kayit['Saat']}</p>
+      {f'<p style="color:#d9534f;"><strong>Uyarılar:</strong> {", ".join(uyarilar)}</p>' if uyarilar else ''}
+      <table border="1" cellpadding="8" cellspacing="0" style="border-collapse:collapse;width:100%;max-width:550px;">
+        <tr style="background:#f0f0f0;"><th>Kaynak</th><th>Sıcaklık</th><th>Nem</th><th>Rüzgar</th></tr>
+        <tr><td>MGM ({kayit.get('MGM_Hava_Durumu')})</td><td>{kayit.get('MGM_Anlik_C')} °C</td><td>%{kayit.get('MGM_Nem')}</td><td>{kayit.get('MGM_Ruzgar_kmh')} km/s</td></tr>
+        <tr><td>Open-Meteo</td><td>{kayit.get('OM_Anlik_C')} °C</td><td>%{kayit.get('OM_Nem')}</td><td>{kayit.get('OM_Ruzgar_kmh')} km/s</td></tr>
+        <tr><td>MET Norway</td><td>{kayit.get('MET_Anlik_C')} °C</td><td>%{kayit.get('MET_Nem')}</td><td>{kayit.get('MET_Ruzgar_kmh')} km/s</td></tr>
+      </table>
+      <p>
+        <strong>Hissedilen:</strong> {hissedilen if hissedilen is not None else '-'} °C<br>
+        <strong>Dünkü Yağış (MGM):</strong> {kayit.get('Dun_MGM_Yagis_mm')} mm<br>
+        {kalibre_satir}
+        {f'<strong>Trend:</strong> {trend_html}<br>' if trend_html else ''}
+        {f'<strong>Doğruluk Karnesi ({gun_sayisi} gün):</strong> MGM ±{mgm_mae} °C | OM ±{om_mae} °C{yagis_karne}' if gun_sayisi > 0 else ''}
+      </p>
+      {f'<p style="background:#fff8e6;padding:10px;border-left:4px solid #f0ad4e;">{tarihte_bugun_html}</p>' if tarihte_bugun_html else ''}
+      <p style="background:#f8fafc;padding:10px;border-left:4px solid #1f77b4;"><strong>Kıyafet:</strong><br>{kiyafet_html}</p>
+      <p style="background:#f4fbf4;padding:10px;border-left:4px solid #2ca02c;"><strong>Tarım:</strong><br>{tarim_html}</p>
+      <p><img src="cid:grafik1" style="max-width:100%;"></p>
+      <p><img src="cid:grafik2" style="max-width:100%;"></p>
+      <p><img src="cid:grafik3" style="max-width:100%;"></p>
+      {ek_grafik_html}
+    </body></html>
+  """
   msg.attach(MIMEText(html, "html", "utf-8"))
 
   for cid, dosya in [("grafik1", GRAFIK_SICAKLIK), ("grafik2", GRAFIK_NEM_RUZGAR), ("grafik3", GRAFIK_SAPMA)]:
@@ -1169,7 +940,6 @@ def aylik_ozet_gonder_gerekirse(df, simdi):
   gmail_pass = os.environ.get("GMAIL_PASS")
   if not gmail_user or not gmail_pass:
     return
-
   ay_etiket = simdi.strftime("%Y-%m")
   ay_df = df[df["Tarih"].astype(str).str.startswith(ay_etiket)]
   if ay_df.empty:
@@ -1177,27 +947,23 @@ def aylik_ozet_gonder_gerekirse(df, simdi):
 
   ser_sic = pd.to_numeric(ay_df["MGM_Anlik_C"], errors="coerce")
   ser_fark = pd.to_numeric(ay_df["Sicaklik_Farki_C"], errors="coerce")
-
   msg = MIMEMultipart()
   msg["From"] = gmail_user
   msg["To"] = gmail_user
-  msg["Subject"] = f"Ereğli Aylık Hava Durumu Raporu ve Yedekler ({ay_etiket})"
+  msg["Subject"] = f"Ereğli Aylık Rapor ({ay_etiket})"
   icerik = (
-      f"Konya Ereğli Aylık Özet Raporu ({ay_etiket})\n\n"
-      f"Kayıtlı Gün Sayısı: {len(ay_df)}\n"
+      f"Kayıtlı Gün: {len(ay_df)}\n"
       f"En Soğuk (MGM): {ser_sic.min()} °C\n"
       f"En Sıcak (MGM): {ser_sic.max()} °C\n"
-      f"Ortalama MGM - Open-Meteo Farkı: {round(ser_fark.mean(), 2) if ser_fark.notna().any() else '-'} °C\n"
+      f"Ortalama Fark (MGM-OM): {round(ser_fark.mean(), 2) if ser_fark.notna().any() else '-'} °C\n"
   )
   msg.attach(MIMEText(icerik, "plain", "utf-8"))
-
   for dosya in [EXCEL_DOSYASI, DON_ARSIV_DOSYASI]:
     if os.path.exists(dosya):
       with open(dosya, "rb") as f:
         ek = MIMEApplication(f.read(), Name=dosya)
         ek["Content-Disposition"] = f'attachment; filename="{dosya}"'
         msg.attach(ek)
-
   try:
     with smtplib.SMTP_SSL("smtp.gmail.com", 465) as server:
       server.login(gmail_user, gmail_pass)
@@ -1206,80 +972,46 @@ def aylik_ozet_gonder_gerekirse(df, simdi):
     print(f"Aylık e-posta hatası: {e}")
 
 
-def slot_belirle(simdi):
-  if RUN_SLOT in {"sabah", "oglen", "aksam", "gun_sonu"}:
-    return RUN_SLOT
-  saat = simdi.hour
-  if saat < 11:
-    return "sabah"
-  if saat < 17:
-    return "oglen"
-  if saat < 22:
-    return "aksam"
-  return "gun_sonu"
-
-
 if __name__ == "__main__":
   simdi = tr_simdi()
   tarih_str = simdi.strftime("%Y-%m-%d")
-  slot = slot_belirle(simdi)
 
-  ham_df, ozet_df = excel_sayfalarini_oku()
+  mevcut_df = mevcut_verileri_oku()
+  dun_mgm_yagis, dun_om_yagis = onceki_gun_yagis_getir(mevcut_df, simdi)
 
-  if slot == "gun_sonu":
-    ozet_kayit = gun_sonu_ozeti_olustur(ham_df, ozet_df, tarih_str)
-    if ozet_kayit is None:
-      print("Gün sonu özeti için ham kayıt bulunamadı.")
-      raise SystemExit(0)
+  mgm = mgm_veri_cek()
+  om = open_meteo_veri_cek(tarih_str)
+  met = met_norway_veri_cek()
 
-    if not ozet_df.empty and "Tarih" in ozet_df.columns:
-      ozet_df = ozet_df[ozet_df["Tarih"].astype(str) != tarih_str]
-    ozet_df = pd.concat([ozet_df, pd.DataFrame([ozet_kayit])], ignore_index=True)
-    excel_kaydet(ham_df, ozet_df)
+  fark = (
+      round(mgm["MGM_Anlik_C"] - om["OM_Anlik_C"], 2)
+      if mgm["MGM_Anlik_C"] is not None and om["OM_Anlik_C"] is not None
+      else None
+  )
+  soguklama = soguklama_saati_tahmini(
+      mgm.get("MGM_EnDusuk_C") if mgm.get("MGM_EnDusuk_C") is not None else om.get("OM_EnDusuk_C"),
+      mgm.get("MGM_EnYuksek_C") if mgm.get("MGM_EnYuksek_C") is not None else om.get("OM_EnYuksek_C"),
+  )
 
-    uyarilar, _, don_bu_gece, don_yarin, don_siddet = uyarilari_tespit_et(ozet_kayit)
-    kayit = ozet_kayit
-    referans_df = ozet_df
-  else:
-    mgm = mgm_veri_cek()
-    om = open_meteo_veri_cek(tarih_str)
-    met = met_norway_veri_cek()
-    dun_mgm_yagis, dun_om_yagis = onceki_gun_yagis_getir(ozet_df, ham_df, simdi)
+  kayit = {
+      "Tarih": tarih_str,
+      "Saat": simdi.strftime("%H:%M"),
+      "Sicaklik_Farki_C": fark,
+      "Soguklama_Saat": soguklama,
+      "Dun_MGM_Yagis_mm": dun_mgm_yagis,
+      "Dun_OM_Yagis_mm": dun_om_yagis,
+      **mgm,
+      **om,
+      **met,
+  }
+  uyarilar, don_var, don_bu_gece, don_yarin, don_siddet = uyarilari_tespit_et(kayit)
+  kayit["Don_Riski_Var"] = "Evet" if don_var else "Hayır"
+  kayit["Don_Siddeti"] = don_siddet
 
-    fark = (
-        round(mgm["MGM_Anlik_C"] - om["OM_Anlik_C"], 2)
-        if mgm["MGM_Anlik_C"] is not None and om["OM_Anlik_C"] is not None
-        else None
-    )
-    soguklama = soguklama_saati_tahmini(
-        mgm.get("MGM_EnDusuk_C") if mgm.get("MGM_EnDusuk_C") is not None else om.get("OM_EnDusuk_C"),
-        mgm.get("MGM_EnYuksek_C") if mgm.get("MGM_EnYuksek_C") is not None else om.get("OM_EnYuksek_C"),
-    )
-
-    kayit_anahtari = f"{tarih_str}_{slot}"
-    kayit = {
-        "Kayit_Anahtari": kayit_anahtari,
-        "Tarih": tarih_str,
-        "Saat": simdi.strftime("%H:%M"),
-        "Slot": slot,
-        "Sicaklik_Farki_C": fark,
-        "Soguklama_Saat": soguklama,
-        "Dun_MGM_Yagis_mm": dun_mgm_yagis,
-        "Dun_OM_Yagis_mm": dun_om_yagis,
-        **mgm,
-        **om,
-        **met,
-    }
-    uyarilar, don_var, don_bu_gece, don_yarin, don_siddet = uyarilari_tespit_et(kayit)
-    kayit["Don_Riski_Var"] = "Evet" if don_var else "Hayır"
-    kayit["Don_Siddeti"] = don_siddet
-
-    if not ham_df.empty and "Kayit_Anahtari" in ham_df.columns:
-      ham_df = ham_df[ham_df["Kayit_Anahtari"].astype(str) != kayit_anahtari]
-    ham_df = pd.concat([ham_df, pd.DataFrame([kayit])], ignore_index=True)
-    excel_kaydet(ham_df, ozet_df)
-    don_arsivine_ekle(kayit, don_bu_gece, don_yarin, don_siddet)
-    referans_df = ozet_df if not ozet_df.empty else ham_df
+  if not mevcut_df.empty and "Tarih" in mevcut_df.columns:
+    mevcut_df = mevcut_df[mevcut_df["Tarih"].astype(str) != tarih_str]
+  df = excel_kaydet(pd.concat([mevcut_df, pd.DataFrame([kayit])], ignore_index=True))
+  don_arsivine_ekle(kayit, don_bu_gece, don_yarin, don_siddet)
 
   sic_anlik = kayit.get("MGM_Anlik_C") if kayit.get("MGM_Anlik_C") is not None else kayit.get("OM_Anlik_C")
   nem_anlik = kayit.get("MGM_Nem") if kayit.get("MGM_Nem") is not None else kayit.get("OM_Nem")
@@ -1290,52 +1022,29 @@ if __name__ == "__main__":
       kayit.get("MGM_EnDusuk_C") if kayit.get("MGM_EnDusuk_C") is not None else kayit.get("OM_EnDusuk_C"),
       kayit.get("MGM_EnYuksek_C") if kayit.get("MGM_EnYuksek_C") is not None else kayit.get("OM_EnYuksek_C"),
   )
-  kumulatif_gdd = kumulatif_gdd_hesapla(referans_df, simdi)
-  kum_soguklama = kumulatif_soguklama_hesapla(referans_df, simdi)
-  mgm_mae, om_mae, gun_sayisi, yagis_oran, yagis_toplam = dogruluk_karnesi_hesapla(ozet_df if not ozet_df.empty else referans_df)
+  kumulatif_gdd = kumulatif_gdd_hesapla(df, simdi)
+  kum_soguklama = kumulatif_soguklama_hesapla(df, simdi)
+  mgm_mae, om_mae, gun_sayisi, yagis_oran, yagis_toplam = dogruluk_karnesi_hesapla(df)
   kalibre_tahmin, kalibre_aciklama = kalibre_tahmin_hesapla(kayit, mgm_mae, om_mae)
-  trend_html = trend_ve_rekor_hesapla(referans_df, kayit)
-  tarihte_bugun_html = tarihte_bugun_getir(referans_df, simdi)
+  trend_html = trend_ve_rekor_hesapla(df, kayit)
+  tarihte_bugun_html = tarihte_bugun_getir(df, simdi)
   kiyafet_html = kiyafet_tavsiyesi_uret(kayit)
-
-  soguklama_deger = kayit.get("Soguklama_Saat")
-  if soguklama_deger is None or pd.isna(soguklama_deger):
-    soguklama_deger = soguklama_saati_tahmini(
-        kayit.get("MGM_EnDusuk_C") if kayit.get("MGM_EnDusuk_C") is not None else kayit.get("OM_EnDusuk_C"),
-        kayit.get("MGM_EnYuksek_C") if kayit.get("MGM_EnYuksek_C") is not None else kayit.get("OM_EnYuksek_C"),
-    )
-  else:
-    soguklama_deger = int(float(soguklama_deger))
-
-  tarim_html = tarim_notu_uret(kayit, ciy, gdd, kumulatif_gdd, delta_t, soguklama_deger, kum_soguklama)
+  tarim_html = tarim_notu_uret(kayit, ciy, gdd, kumulatif_gdd, delta_t, soguklama, kum_soguklama)
   hissedilen = hissedilen_sicaklik(
       sic_anlik,
       kayit.get("MGM_Ruzgar_kmh") if kayit.get("MGM_Ruzgar_kmh") is not None else kayit.get("OM_Ruzgar_kmh"),
   )
-  basinc_yorum = basinc_yorumu_uret(referans_df, kayit)
-  haftalik_html = haftalik_ozet_uret(referans_df, simdi)
+  basinc_yorum = basinc_yorumu_uret(df, kayit)
+  haftalik_html = haftalik_ozet_uret(df, simdi)
   kisa_ozet_html = gunluk_kisa_ozet_uret(kayit, hissedilen, don_bu_gece, don_yarin, don_siddet, basinc_yorum)
 
-  grafik_df = ozet_df if not ozet_df.empty else ham_df
-  periyodik_grafikler = periodik_grafik_uret(grafik_df, simdi)
+  periyodik_grafikler = periodik_grafik_uret(df, simdi)
   data_json_kaydet(kayit, uyarilar, kalibre_tahmin, kalibre_aciklama)
-  grafikleri_readme_ve_panel_guncelle(grafik_df, kayit, uyarilar, kisa_ozet_html, kalibre_tahmin, kalibre_aciklama)
+  grafikleri_readme_ve_panel_guncelle(df, kayit, uyarilar, kisa_ozet_html, kalibre_tahmin, kalibre_aciklama)
 
-  # Gecikmiş ara slotlarda gereksiz mail atma; gun_sonu her zaman gönderir
-  gecikmeli_ara_slot = (
-      slot == "sabah" and simdi.hour >= 12
-  ) or (
-      slot == "oglen" and simdi.hour >= 18
-  ) or (
-      slot == "aksam" and simdi.hour >= 23
+  eposta_gonder(
+      kayit, uyarilar, mgm_mae, om_mae, gun_sayisi, yagis_oran, yagis_toplam,
+      trend_html, kiyafet_html, tarim_html, hissedilen, tarihte_bugun_html,
+      kisa_ozet_html, haftalik_html, periyodik_grafikler, kalibre_tahmin, kalibre_aciklama
   )
-
-  if slot == "gun_sonu" or (uyarilar and not gecikmeli_ara_slot):
-    eposta_gonder(
-        kayit, uyarilar, mgm_mae, om_mae, gun_sayisi, yagis_oran, yagis_toplam,
-        trend_html, kiyafet_html, tarim_html, hissedilen, tarihte_bugun_html,
-        kisa_ozet_html, haftalik_html, periyodik_grafikler, kalibre_tahmin, kalibre_aciklama
-    )
-
-  if slot == "gun_sonu":
-    aylik_ozet_gonder_gerekirse(grafik_df, simdi)
+  aylik_ozet_gonder_gerekirse(df, simdi)
