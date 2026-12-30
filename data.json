@@ -1,23 +1,21 @@
 {
   "tarih": "2026-12-30",
-  "saat": "14:42",
-  "slot": "sabah",
-  "mgm_sicaklik_c": 3.4,
+  "saat": "20:09",
+  "mgm_sicaklik_c": 1.2,
   "mgm_hava_durumu": "Az Bulutlu",
-  "mgm_nem": 80,
-  "mgm_ruzgar_kmh": 5.760000000000001,
-  "om_sicaklik_c": 3.3,
-  "met_sicaklik_c": 2.9,
+  "mgm_nem": 71,
+  "mgm_ruzgar_kmh": 5.04,
+  "om_sicaklik_c": 1.3,
+  "met_sicaklik_c": -0.1,
   "dun_mgm_yagis_mm": 3.0,
   "yagis_saatleri": "Bugün 00:00–10:00 ve 16:00–18:00 arası yağış bekleniyor.",
   "yarin_yagis_saatleri": "Yarın saatlik yağış beklenmiyor.",
-  "yarin_yagis_mm": 0.0,
   "don_riski": "Evet",
   "don_siddeti": "Orta Şiddette Don",
   "uyarilar": [
     "DON RİSKİ (Bu Gece - Orta Şiddette Don)",
     "DON RİSKİ (Yarın - Orta Şiddette Don)"
   ],
-  "kalibre_yarin_max_c": 7.0,
-  "kalibre_agirlik": "50/50 Eşit Ağırlık"
+  "kalibre_yarin_max_c": 7.3,
+  "kalibre_agirlik": "MGM %55 / OM %45"
 }
