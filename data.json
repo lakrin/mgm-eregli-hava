@@ -1,11 +1,11 @@
 {
   "tarih": "2026-12-31",
-  "saat": "10:45",
-  "mgm_sicaklik_c": 0.3,
-  "mgm_hava_durumu": "Az Bulutlu",
-  "mgm_nem": 78,
-  "mgm_ruzgar_kmh": 2.8800000000000003,
-  "om_sicaklik_c": -0.6,
+  "saat": "18:10",
+  "mgm_sicaklik_c": 1.5,
+  "mgm_hava_durumu": "Açık",
+  "mgm_nem": 69,
+  "mgm_ruzgar_kmh": 4.32,
+  "om_sicaklik_c": 2.2,
   "met_sicaklik_c": -0.4,
   "dun_mgm_yagis_mm": 5.8,
   "yagis_saatleri": "Bugün saatlik yağış beklenmiyor.",
@@ -16,6 +16,6 @@
     "DON RİSKİ (Bu Gece - Orta Şiddette Don)",
     "DON RİSKİ (Yarın - Orta Şiddette Don)"
   ],
-  "kalibre_yarin_max_c": 8.3,
-  "kalibre_agirlik": "MGM %19 / OM %81"
+  "kalibre_yarin_max_c": 8.2,
+  "kalibre_agirlik": "MGM %60 / OM %40"
 }

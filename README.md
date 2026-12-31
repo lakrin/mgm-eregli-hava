@@ -4,12 +4,12 @@ Her gün Türkiye saatiyle **10:00**'da veri çeker ve önceki kayıtları koruy
 
 > **Aktif Uyarılar:** DON RİSKİ (Bu Gece - Orta Şiddette Don), DON RİSKİ (Yarın - Orta Şiddette Don)
 
-## Son Güncelleme (2026-12-31 10:45)
-* **MGM:** 0.3 °C (Az Bulutlu)
-* **Open-Meteo:** -0.6 °C
+## Son Güncelleme (2026-12-31 18:10)
+* **MGM:** 1.5 °C (Açık)
+* **Open-Meteo:** 2.2 °C
 * **MET Norway:** -0.4 °C
 * **Dünkü Yağış (MGM):** 5.8 mm
-* **Kalibre Yarınki En Yüksek Tahmin:** 8.3 °C *(MGM %19 / OM %81)*
+* **Kalibre Yarınki En Yüksek Tahmin:** 8.2 °C *(MGM %60 / OM %40)*
 
 ![Sıcaklık](sicaklik_karsilastirma.png)
 ![Nem ve Rüzgar](nem_ruzgar_karsilastirma.png)
