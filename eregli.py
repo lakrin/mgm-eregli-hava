@@ -11,6 +11,8 @@ import smtplib
 import matplotlib
 import pandas as pd
 import requests
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
@@ -28,6 +30,8 @@ HEADERS_MET = {
         "KonyaEregliHavaArsivi/1.0 (github.com/eregli-hava-otomasyonu)"
     )
 }
+
+HTTP_TIMEOUT = (5, 20)
 
 EXCEL_DOSYASI = "konya_eregli_gunluk_veriler.xlsx"
 DON_ARSIV_DOSYASI = "don_riski_arsivi.xlsx"
@@ -60,6 +64,23 @@ HADISE_SOZLUK = {
     "PUS": "Puslu",
     "R": "Rüzgarlı",
 }
+
+
+def http_oturumu_olustur():
+  retry = Retry(
+      total=3,
+      backoff_factor=1,
+      status_forcelist=[429, 500, 502, 503, 504],
+      allowed_methods=["GET"],
+  )
+  adapter = HTTPAdapter(max_retries=retry)
+  session = requests.Session()
+  session.mount("https://", adapter)
+  session.mount("http://", adapter)
+  return session
+
+
+HTTP_SESSION = http_oturumu_olustur()
 
 
 def tr_simdi():
@@ -395,16 +416,16 @@ def tarim_notu_uret(kayit, ciy_noktasi, gdd, kumulatif_gdd, delta_t, soguklama, 
 def mgm_veri_cek():
   try:
     merkez_url = "https://servis.mgm.gov.tr/web/merkezler?il=Konya&ilce=Ere%C4%9Fli"
-    r_merkez = requests.get(merkez_url, headers=HEADERS_MGM, timeout=15)
+    r_merkez = HTTP_SESSION.get(merkez_url, headers=HEADERS_MGM, timeout=HTTP_TIMEOUT)
     r_merkez.raise_for_status()
     merkez = r_merkez.json()[0]
     istasyon_id = merkez.get("merkezId")
     gunluk_istno = merkez.get("gunlukTahminIstNo")
 
-    r_durum = requests.get(
+    r_durum = HTTP_SESSION.get(
         f"https://servis.mgm.gov.tr/web/sondurumlar?merkezid={istasyon_id}",
         headers=HEADERS_MGM,
-        timeout=15,
+        timeout=HTTP_TIMEOUT,
     )
     r_durum.raise_for_status()
     veri = r_durum.json()[0]
@@ -412,10 +433,10 @@ def mgm_veri_cek():
 
     en_dusuk = en_yuksek = yarin_dusuk = yarin_yuksek = None
     if gunluk_istno:
-      r_tahmin = requests.get(
+      r_tahmin = HTTP_SESSION.get(
           f"https://servis.mgm.gov.tr/web/tahminler/gunluk?istno={gunluk_istno}",
           headers=HEADERS_MGM,
-          timeout=15,
+          timeout=HTTP_TIMEOUT,
       )
       if r_tahmin.ok and r_tahmin.json():
         t = r_tahmin.json()[0]
@@ -462,7 +483,7 @@ def open_meteo_veri_cek(bugun_str):
         "&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,et0_fao_evapotranspiration"
         "&forecast_days=2&timezone=Europe%2FIstanbul"
     )
-    r = requests.get(url, timeout=15)
+    r = HTTP_SESSION.get(url, timeout=HTTP_TIMEOUT)
     r.raise_for_status()
     data = r.json()
     current = data.get("current", {})
@@ -513,7 +534,7 @@ def open_meteo_veri_cek(bugun_str):
 def met_norway_veri_cek():
   try:
     url = f"https://api.met.no/weatherapi/locationforecast/2.0/compact?lat={EREGLI_LAT}&lon={EREGLI_LON}"
-    r = requests.get(url, headers=HEADERS_MET, timeout=15)
+    r = HTTP_SESSION.get(url, headers=HEADERS_MET, timeout=HTTP_TIMEOUT)
     r.raise_for_status()
     timeseries = r.json().get("properties", {}).get("timeseries", [])
     if not timeseries:
@@ -858,7 +879,13 @@ def eposta_gonder(
 ):
   gmail_user = os.environ.get("GMAIL_USER")
   gmail_pass = os.environ.get("GMAIL_PASS")
+  email_required = os.environ.get("EMAIL_REQUIRED", "false").lower() == "true"
+
   if not gmail_user or not gmail_pass:
+    msg_text = "GMAIL_USER veya GMAIL_PASS tanımlı değil; mail atlandı."
+    if email_required:
+      raise RuntimeError(msg_text)
+    print(msg_text)
     return
 
   uyari_onek = f"[DİKKAT: {', '.join(uyarilar)}] " if uyarilar else ""
@@ -924,12 +951,19 @@ def eposta_gonder(
         mime_img.add_header("Content-Disposition", "inline", filename=dosya)
         msg.attach(mime_img)
 
-  try:
-    with smtplib.SMTP_SSL("smtp.gmail.com", 465) as server:
-      server.login(gmail_user, gmail_pass)
-      server.sendmail(gmail_user, gmail_user, msg.as_string())
-  except Exception as e:
-    print(f"E-posta hatası: {e}")
+  son_hata = None
+  for deneme in range(1, 4):
+    try:
+      with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=20) as server:
+        server.login(gmail_user, gmail_pass)
+        server.sendmail(gmail_user, gmail_user, msg.as_string())
+      return
+    except Exception as e:
+      son_hata = e
+      print(f"E-posta hatası (deneme {deneme}/3): {e}")
+
+  if email_required and son_hata is not None:
+    raise son_hata
 
 
 def aylik_ozet_gonder_gerekirse(df, simdi):
@@ -965,7 +999,7 @@ def aylik_ozet_gonder_gerekirse(df, simdi):
         ek["Content-Disposition"] = f'attachment; filename="{dosya}"'
         msg.attach(ek)
   try:
-    with smtplib.SMTP_SSL("smtp.gmail.com", 465) as server:
+    with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=20) as server:
       server.login(gmail_user, gmail_pass)
       server.sendmail(gmail_user, gmail_user, msg.as_string())
   except Exception as e:
