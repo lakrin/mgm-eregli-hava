@@ -47,6 +47,8 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
+          git pull --rebase --autostash origin "${GITHUB_REF_NAME}"
+
           files=(
             konya_eregli_gunluk_veriler.xlsx
             don_riski_arsivi.xlsx
@@ -67,5 +69,4 @@ jobs:
           fi
 
           git commit -m "Gunluk veri (10:00 TSI)"
-          git pull --rebase origin "${GITHUB_REF_NAME}"
           git push
