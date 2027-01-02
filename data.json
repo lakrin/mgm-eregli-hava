@@ -1,12 +1,12 @@
 {
-  "tarih": "2027-01-01",
-  "saat": "18:42",
-  "mgm_sicaklik_c": 4.3,
-  "mgm_hava_durumu": "Açık",
-  "mgm_nem": 60,
-  "mgm_ruzgar_kmh": 0,
-  "om_sicaklik_c": 5.8,
-  "met_sicaklik_c": 3.5,
+  "tarih": "2027-01-02",
+  "saat": "17:21",
+  "mgm_sicaklik_c": 7,
+  "mgm_hava_durumu": "Puslu",
+  "mgm_nem": 64,
+  "mgm_ruzgar_kmh": 4.32,
+  "om_sicaklik_c": 7.7,
+  "met_sicaklik_c": 4.2,
   "dun_mgm_yagis_mm": 0.0,
   "yagis_saatleri": "Bugün saatlik yağış beklenmiyor.",
   "yarin_yagis_saatleri": "Yarın saatlik yağış beklenmiyor.",
@@ -17,5 +17,5 @@
     "DON RİSKİ (Yarın - Orta Şiddette Don)"
   ],
   "kalibre_yarin_max_c": 9.1,
-  "kalibre_agirlik": "MGM %66 / OM %34"
+  "kalibre_agirlik": "MGM %68 / OM %32"
 }
